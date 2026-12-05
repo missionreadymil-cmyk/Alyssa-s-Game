@@ -402,7 +402,7 @@ function canopy(lo,x,y,z,w,h,d,color,seed,rx=0,rz=0){
 const treeKinds=['oak','pine','birch','willow'];
 const treePalettes=[
  ['#506f35','#6f8d42','#88a34c','#9dac59'],
- ['#294a3a','#365946','#4b6c50','#587753'],
+ ['#345944','#42664b','#577955','#6c895a'],
  ['#55773b','#769749','#a4ae55','#aab963'],
  ['#4c763e','#69914d','#83a258','#a4b666']
 ];
@@ -429,7 +429,7 @@ function foliageSprayTexture(kind,palette){
    ctx.bezierCurveTo(19,-26,22,-19,10,-15);
    ctx.bezierCurveTo(15,-9,8,-4,0,0);
   }else if(pine){
-   ctx.lineTo(-4,-18);ctx.lineTo(0,-48);ctx.lineTo(4,-18);
+   ctx.bezierCurveTo(-8,-10,-9,-29,0,-49);ctx.bezierCurveTo(8,-29,8,-10,0,0);
   }else{
    const w=willow?8:16;
    ctx.bezierCurveTo(-w,-8,-w,-25,0,willow?-53:-43);
@@ -452,12 +452,12 @@ function foliageSprayTexture(kind,palette){
   const spread=(willow?63:pine?101:96)*Math.sin(Math.PI*(.15+t*.72));
   const bx=x+side*spread,by=y-(willow?16:36);
   twig([[x,y],[x+(bx-x)*.56,y+(by-y)*.47],[bx,by]],2.5);
-  const leaves=pine?13:7;
+  const leaves=pine?18:7;
   for(let j=0;j<leaves;j++){
    const f=.12+j*.86/leaves,k=i*leaves+j,tilt=j%2===0?1:-1;
    const travel=.90+hash(k,83)*.21;
    leaf(x+(bx-x)*f,y+(by-y)*f,side*(willow?.97:.72)+tilt*(pine?.77:.67),
-    (pine?.72:willow?.83:.96)*travel*(1-f*.24),k+i);
+    (pine?.91:willow?.83:.96)*travel*(1-f*.24),k+i);
   }
  }
  for(let i=0;i<6;i++)leaf(stemX(.79+i*.036),stemY(.79+i*.036),(i%2?.61:-.61),.77,i+20);
@@ -535,7 +535,8 @@ function nearTree(species){
     const mid=[x*.43,y-.11,z*.43],end=[x,y+.24,z];
     limbs([lean*.58,y,0],mid,end,.064);
     card([lean*.6,y+.05,0],[x*.74,y+.97,z*.74],1.34-row*.102,angle*.69);
-    card(mid,[x,y+.49,z],1.30-row*.108,angle+1.58);
+    card(mid,[x,y+.49,z],1.54-row*.125,angle+1.58);
+    card([x*.26,y-.08,z*.26],[x*.81,y+.93,z*.81],1.53-row*.112,angle+2.55);
    }
   }
   for(let j=0;j<4;j++)card([.13,7.64,0],[.15,9.49,-.07],1.32,j*.78);
