@@ -232,11 +232,48 @@ const D=new THREE.Object3D(),tmpC=new THREE.Color(),TC=new THREE.Color();
 function setI(m,i,x,y,z,sx,sy,sz,ry=0,rx=0,rz=0){D.position.set(x,y,z);D.rotation.set(rx,ry,rz);D.scale.set(sx,sy,sz);D.updateMatrix();m.setMatrixAt(i,D.matrix)}
 function mesh(geo,mat,x,y,z,sx,sy,sz,shadow=true){const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=shadow;o.receiveShadow=true;scene.add(o);return o}
 const frontLit=sh=>{sh.fragmentShader=sh.fragmentShader.replace(/\(\s*gl_FrontFacing\s*\)\s*\?\s*(\w+)Front\s*:\s*\w+Back/g,'$1Front')};
-const swayMat=(amp,base,vc=true)=>{const m=new THREE.MeshLambertMaterial({vertexColors:vc});m.onBeforeCompile=sh=>{sh.uniforms.uT=U.uT;sh.uniforms.uWind=U.uWind;sh.vertexShader='uniform float uT,uWind;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-#ifdef USE_INSTANCING
-vec4 wp=instanceMatrix*vec4(0.,0.,0.,1.);float sw=max(0.,position.y-${base.toFixed(2)});
-transformed.x+=sin(uT*1.3+wp.x*.13+wp.z*.1)*(.012+.05*uWind)*sw*${amp.toFixed(3)};transformed.z+=cos(uT*1.1+wp.z*.17)*(.008+.03*uWind)*sw*${amp.toFixed(3)};
-#endif`)};return m};
+// Keep foliage colors legible in shade with a sky- and sun-driven light ramp.
+const foliageDaylight={value:1};
+const foliageSun={value:new THREE.Vector3(0,1,0)};
+function swayMat(amp,base,vertexColors=true){
+ const material=new THREE.MeshBasicMaterial({vertexColors});
+ material.customProgramCacheKey=()=>`foliage:${amp}:${base}`;
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.uFoliageTime=U.uT;
+  shader.uniforms.uFoliageWind=U.uWind;
+  shader.uniforms.uFoliageDaylight=foliageDaylight;
+  shader.uniforms.uFoliageSun=foliageSun;
+  shader.vertexShader=`
+   uniform float uFoliageTime, uFoliageWind, uFoliageDaylight;
+   uniform vec3 uFoliageSun;
+   varying vec3 vFoliageLight;
+  `+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   #ifdef USE_INSTANCING
+    vec3 origin=instanceMatrix[3].xyz;
+    float sway=max(0.0,position.y-${base.toFixed(2)});
+    float gust=sin(uFoliageTime*0.48+origin.x*0.08+origin.z*0.06);
+    float wind=(0.014+0.047*uFoliageWind)*(0.8+0.2*gust);
+    transformed.x+=sin(uFoliageTime*1.25+origin.x*0.13+origin.z*0.1)*wind*sway*${amp.toFixed(3)};
+    transformed.z+=cos(uFoliageTime*0.95+origin.z*0.17)*wind*sway*${(amp*.65).toFixed(3)};
+    vec3 facing=normalize(mat3(instanceMatrix)*normal);
+   #else
+    vec3 facing=normalize(normal);
+   #endif
+   float top=facing.y*0.5+0.5;
+   float sun=max(0.0,dot(facing,uFoliageSun));
+   vec3 night=vec3(0.26,0.34,0.46)*(0.76+0.24*top);
+   vec3 day=mix(vec3(0.66,0.73,0.65),vec3(1.02,1.04,0.92),top);
+   day+=vec3(0.22,0.18,0.08)*sun;
+   vFoliageLight=mix(night,day,uFoliageDaylight);
+  `);
+  shader.fragmentShader='varying vec3 vFoliageLight;\n'+shader.fragmentShader.replace(
+   '#include <color_fragment>',
+   '#include <color_fragment>\ndiffuseColor.rgb*=vFoliageLight;'
+  );
+ };
+ return material;
+}
 
 /* dirt texture */
 const dc=document.createElement('canvas');dc.width=dc.height=128;{const g=dc.getContext('2d');g.fillStyle='#6e4c30';g.fillRect(0,0,128,128);
@@ -309,20 +346,28 @@ function merge(list){let n=0;list.forEach(g=>n+=g.attributes.position.count);con
  list.forEach(g=>{P.set(g.attributes.position.array,o*3);N.set(g.attributes.normal.array,o*3);C.set(g.attributes.color.array,o*3);o+=g.attributes.position.count});
  const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(P,3));m.setAttribute('normal',new THREE.BufferAttribute(N,3));m.setAttribute('color',new THREE.BufferAttribute(C,3));return m}
 const MX=(x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>{D.position.set(x,y,z);D.rotation.set(rx,ry,rz);D.scale.set(sx,sy,sz);D.updateMatrix();return D.matrix.clone()};
-const LEAF=['#3d6a28','#4a7a2e','#57873a','#456f2b'];
+const LEAF=['#487339','#688d43','#81a450','#567f42'];
 function oak(lo){const L=[gp(new THREE.CylinderGeometry(.3,.46,4.4,lo?6:9,lo?1:3),MX(0,2.2,0,1,1,1),'#5a4330',.2)];
  if(!lo){for(let i=0;i<4;i++){const a=i*1.6+.4;L.push(gp(new THREE.CylinderGeometry(.07,.14,2.6,5),MX(Math.cos(a)*.75,3.9,Math.sin(a)*.75,1,1,1,Math.sin(a)*.75,0,-Math.cos(a)*.75),'#5a4330',.2))}
   for(let i=0;i<7;i++){const a=i*.9,r=1.7;L.push(gp(new THREE.IcosahedronGeometry(1,1),MX(Math.cos(a)*r,5+R(-.5,.9),Math.sin(a)*r,R(1.4,1.9),R(1.1,1.5),R(1.4,1.9)),LEAF[i%4],.3,i+1))}
   L.push(gp(new THREE.IcosahedronGeometry(1,1),MX(0,6.4,0,2,1.6,2),LEAF[1],.3,9))}
  else{L.push(gp(new THREE.IcosahedronGeometry(1,0),MX(0,5.6,0,3.3,2.6,3.3),LEAF[1],.3,3))}return merge(L)}
 function pine(lo){const L=[gp(new THREE.CylinderGeometry(.14,.32,7.6,lo?5:8),MX(0,3.8,0,1,1,1),'#4f3726',.2)],n=lo?3:6;
- for(let i=0;i<n;i++){const k=i/n,r=2.4-k*1.9,y=2.3+k*6.2;L.push(gp(new THREE.ConeGeometry(r,lo?3.4:2.3,lo?7:10),MX(0,y,0,1,1,1,0,i*.7),['#2e5a2f','#355f33','#2a5330'][i%3],.25))}
+ for(let i=0;i<n;i++){const k=i/n,r=2.4-k*1.9,y=2.3+k*6.2;L.push(gp(new THREE.ConeGeometry(r,lo?3.4:2.3,lo?7:10),MX(0,y,0,1,1,1,0,i*.7),['#315d43','#477653','#396b50'][i%3],.25))}
  L.push(gp(new THREE.ConeGeometry(.35,1.4,6),MX(0,9.3,0,1,1,1),'#2e5a2f',.2));return merge(L)}
 function birch(lo){const t=gp(new THREE.CylinderGeometry(.11,.19,6.6,lo?5:8,lo?2:8),MX(0,3.3,0,1,1,1,0,0,.05),'#e9e5dc',.08),p=t.attributes.position,c=t.attributes.color;
  for(let i=0;i<p.count;i++){if(hash(Math.floor(p.getY(i)*3.3),Math.floor(Math.atan2(p.getZ(i),p.getX(i))*2))>.74)c.setXYZ(i,.17,.15,.14)}
  const L=[t],LC=['#7fa84a','#8fb85a','#6f9a40'];for(let i=0;i<(lo?2:6);i++){const a=i*1.2;L.push(gp(new THREE.IcosahedronGeometry(1,lo?0:1),MX(Math.cos(a)*.8+.25,5.4+i*.35,Math.sin(a)*.8,R(.9,1.3)*(lo?1.5:1),R(1,1.4)*(lo?1.4:1),R(.9,1.3)*(lo?1.5:1)),LC[i%3],.3,i+20))}return merge(L)}
 function willow(lo){const L=[gp(new THREE.CylinderGeometry(.38,.56,3.4,lo?6:9),MX(0,1.7,0,1,1,1),'#5d4a36',.2),gp(new THREE.IcosahedronGeometry(1,lo?0:1),MX(0,4.4,0,2.5,1.4,2.5),'#6f9446',.3,31)];
- const n=lo?7:16;for(let i=0;i<n;i++){const a=i/n*6.283,r=R(1.9,2.5);L.push(gp(new THREE.ConeGeometry(.4,R(3,3.8),5),MX(Math.cos(a)*r,2.6,Math.sin(a)*r,1,1,1,Math.PI,0,0),['#82a552','#76994a'][i%2],.25))}return merge(L)}
+ const n=lo?7:16;
+ for(let i=0;i<n;i++){
+  const a=i/n*Math.PI*2,r=R(1.7,2.5),length=R(1.2,1.85);
+  const y=3.18+Math.sin(i*2.4)*.46,width=.43+hash(i,17)*.24;
+  L.push(gp(new THREE.IcosahedronGeometry(1,0),
+   MX(Math.cos(a)*r,y,Math.sin(a)*r,width,length,width,Math.sin(a)*.24,0,-Math.cos(a)*.24),
+   ['#6f9b51','#98b95b','#57854c'][i%3],.22,i+40));
+ }
+ return merge(L)}
 const SPECIES=[oak,pine,birch,willow],TRK=[.45,.32,.2,.55],CAN=[2.8,1.9,1.5,2.8];
 
 /* instanced pools filled from the chunks around the bunny */
@@ -1131,6 +1176,8 @@ function sky(dt){dayT+=dt/DAY*(P.sleep?6:1);if(dayT>=1){dayT-=1;dayN++;preds.for
  skyUniforms.zenith.value.copy(zenithNight).lerp(zenithDay,dl).lerp(cTmp,Math.max(W.cloud*.8,W.flash*.6));
  skyUniforms.sunDirection.value.copy(sun.position).sub(sun.target.position).normalize();
  skyUniforms.daylight.value=dl;
+ foliageDaylight.value=Math.min(1,dl*(1-W.cloud*.36)+W.flash*.35);
+ foliageSun.value.copy(skyUniforms.sunDirection.value);
  skyUniforms.cloudCover.value=W.cloud;
  skyUniforms.cloudDrift.value=(skyUniforms.cloudDrift.value+dt*(.014+W.wind*.012));
  skyDome.visible=stars.visible=!P.under;
