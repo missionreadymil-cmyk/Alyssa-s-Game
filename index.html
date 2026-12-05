@@ -371,7 +371,10 @@ function willow(lo){const L=[gp(new THREE.CylinderGeometry(.38,.56,3.4,lo?6:9),M
 const SPECIES=[oak,pine,birch,willow],TRK=[.45,.32,.2,.55],CAN=[2.8,1.9,1.5,2.8];
 
 /* instanced pools filled from the chunks around the bunny */
-function pool(geo,mat,cap,shadow,colored){const m=new THREE.InstancedMesh(geo,mat,cap);m.frustumCulled=false;m.castShadow=!!shadow;m.receiveShadow=true;m.count=0;if(colored)m.setColorAt(0,tmpC.set('#fff'));scene.add(m);return{m,n:0,cap}}
+function pool(geo,mat,cap,shadow,colored){const m=new THREE.InstancedMesh(geo,mat,cap);m.frustumCulled=false;m.castShadow=!!shadow;m.receiveShadow=true;
+ // r128 sizes instanceColor from mesh.count the first time setColorAt runs.
+ if(colored)m.setColorAt(0,tmpC.set('#fff'));
+ m.count=0;scene.add(m);return{m,n:0,cap}}
 function padd(p,x,y,z,sx,sy,sz,ry,rx,rz,col){if(p.n>=p.cap)return -1;setI(p.m,p.n,x,y,z,sx,sy,sz,ry,rx,rz);if(col)p.m.setColorAt(p.n,col);return p.n++}
 function pfin(p){p.m.count=p.n;p.m.instanceMatrix.needsUpdate=true;if(p.m.instanceColor)p.m.instanceColor.needsUpdate=true}
 const TP=SPECIES.map(f=>({near:pool(f(false),swayMat(1,1.5),900,true,true),far:pool(f(true),swayMat(1,1.5),2600,false,true)}));
