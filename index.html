@@ -26,6 +26,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <style>
 #load{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#9fd3f2;font:600 22px Fredoka,sans-serif;color:#fff;text-shadow:0 2px 0 #3d6e8a}
 #menu[hidden]{display:none}
+body:not(.playing) .play-only{display:none!important}
 
 #menu{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:max(14px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
 #menu h1{margin:0;text-align:center;font:700 clamp(42px,10vw,68px)/1 Fredoka,sans-serif;color:#fff;text-shadow:0 3px 0 #4a7a2a,0 8px 18px rgba(0,0,0,.25)}
@@ -34,11 +35,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 /* Keep the shared game canvas visible beside the title and choices. */
 #menu{background:linear-gradient(180deg,rgba(16,35,26,.23),transparent 29%)}
 #menu .sheet{background:rgba(255,248,236,.96)}
+#menu details{font-size:13px;margin:8px 4px 0;color:#685845}
+#menu summary{cursor:pointer;font-weight:800}
 @media(min-width:900px) and (min-height:560px){
  #menu{justify-content:center;align-items:flex-start;gap:18px;padding:32px clamp(24px,4vw,64px);background:linear-gradient(90deg,rgba(16,35,26,.52),rgba(16,35,26,.13) 43%,transparent 66%)}
  #menu .menu-title{width:min(410px,39vw)}
  #menu h1,#menu .tag{text-align:left}
- #menu .sheet{width:min(410px,39vw);margin:0;max-height:calc(100dvh - 210px)}
+ #menu .sheet{width:min(410px,39vw);margin:0;max-height:calc(100dvh - 164px)}
 }
 @media(max-width:899px),(max-height:559px){
  #menu .sheet{max-height:min(53dvh,440px)}
@@ -69,7 +72,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <h2>Name your bunny</h2>
     <input id="nm" maxlength="14" value="Nibbles" aria-label="Bunny name">
     <button id="go">Start hopping</button>
-    <p class="keys" id="keys">Phone or tablet: left thumb steers (push a little to walk, all the way to hop), drag the screen to look around, buttons on the right do the rest. Turn your sound on!</p>
+    <details><summary>Controls</summary><p class="keys" id="keys">Phone or tablet: left thumb steers (push a little to walk, all the way to hop), drag the screen to look around, buttons on the right do the rest. Turn your sound on!</p></details>
   </div>
 </div>
 
@@ -1850,6 +1853,7 @@ $('go').addEventListener('click',()=>{auInit();name=($('nm').value||'Nibbles').t
 const keys={};let jx=0,jy=0,joyId=null,lookId=null,lx=0,ly=0,digHeld=false,binkyReq=false;
 let view=3,camYaw=Math.PI,camPitch=.32,camDist=2.4,previewTime=0;
 const wideTitleView=matchMedia('(min-width:900px) and (min-height:560px)');
+const titleYaw=()=> (zone.id==='garden'?Math.PI*.42:zone.id==='farm'?Math.PI:0)+Math.sin(previewTime*.19)*.48;
 addEventListener('keydown',e=>{if(e.target.id==='nm')return;if(e.code==='Escape'&&mode==='play'){openMainMenu();return}keys[e.code]=true;if(mode!=='play'||e.repeat)return;
  if(e.code==='Space'){binkyReq=true;e.preventDefault()}if(e.code==='KeyE')doAction();if(e.code==='KeyF')digHeld=true;if(e.code==='KeyV')toggleView();if(e.code==='KeyG')$('goals').classList.toggle('open');if(e.code==='KeyY')stretchBtn();if(e.code==='KeyM')sndBtn()});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyF')digHeld=false});
@@ -2168,7 +2172,7 @@ function update(dt,t){
  if(P.under&&!pose.ea)pose.ea=.7;
  if(P.roll>.02&&P.act&&P.act.k==='sleep')pose=lerpP(pose,FLOP,P.roll);
  if(bun){bun.root.visible=view===3||mode==='menu';const ry=P.y+Math.sin(P.roll*1.35)*.12*S;bun.root.position.set(P.x,ry,P.z);
-  bun.root.rotation.set(P.tilt+(P.under?0:P.pitch),P.yaw+Math.sin(P.spin*Math.PI)*.9,Math.sin(P.spin*Math.PI*2)*.25+P.roll*1.35+(P.under?0:P.roll2));drivePose(bun,pose,dt,t,wantPose,ry)}
+  bun.root.rotation.set(P.tilt+(P.under?0:P.pitch),(mode==='menu'&&!P.under?titleYaw()+Math.PI*.87:P.yaw)+Math.sin(P.spin*Math.PI)*.9,Math.sin(P.spin*Math.PI*2)*.25+P.roll*1.35+(P.under?0:P.roll2));drivePose(bun,pose,dt,t,wantPose,ry)}
  // stats: food, water, energy, warmth, happiness, health
  const shel=sheltered(),cover=hidden();
  if(mode==='play'){const reg=regionAt(P.x,P.z);
@@ -2299,7 +2303,7 @@ const cpos=new THREE.Vector3(),look=new THREE.Vector3(),tv=new THREE.Vector3();l
 function cam(dt){
  if(mode==='menu'&&!P.under){previewTime+=dt;
   const wide=wideTitleView.matches;
-  const yaw=(zone.id==='garden'?Math.PI*.42:zone.id==='farm'?Math.PI:0)+Math.sin(previewTime*.19)*.48;
+  const yaw=titleYaw();
   const d=wide?5.4:4.0,x=P.x-Math.sin(yaw)*d,z=P.z-Math.cos(yaw)*d;
   const y=Math.max(P.y+(wide?2.05:1.65),gH(x,z)+.75);
   camera.position.set(x,y,z);
