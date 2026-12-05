@@ -781,8 +781,9 @@ const cars=[];
 function carShell(sections){
  const positions=[],indices=[];
  for(const [z,width,bottom,top] of sections){
-  positions.push(-width*.82,bottom,z,width*.82,bottom,z,width,top-.16,z,
-   width*.82,top,z,-width*.82,top,z,-width,top-.16,z);
+  const shoulder=top-Math.min(.16,(top-bottom)*.65);
+  positions.push(-width*.82,bottom,z,width*.82,bottom,z,width,shoulder,z,
+   width*.82,top,z,-width*.82,top,z,-width,shoulder,z);
  }
  for(let row=0;row<sections.length-1;row++){
   for(let side=0;side<6;side++){
