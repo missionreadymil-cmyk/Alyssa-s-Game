@@ -158,7 +158,7 @@ body.sleeping #joy,body.sleeping #btns{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-{
+try {
 const $=id=>document.getElementById(id);
 if(!window.THREE){$('load').textContent='The meadow could not load. Check your connection and reload.';throw new Error('no three')}
 
@@ -598,7 +598,7 @@ function hedgerowBush(){
   const geometry=new THREE.PlaneGeometry(low?1.03:.89,direction.length()).toNonIndexed();
   const rotation=new THREE.Quaternion().setFromUnitVectors(shootAxis,direction.normalize());
   rotation.multiply(new THREE.Quaternion().setFromAxisAngle(shootAxis,azimuth));
-  geometry.applyQuaternion(rotation);
+  geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(rotation));
   const center=start.lerp(tip,.5);
   geometry.translate(center.x,center.y,center.z);
   pieces.push(geometry);
@@ -2566,6 +2566,12 @@ drawWorldMap();setBreed(breed);placeAtZone();spawnNpcs();P.yaw=P.ty=0;startAct('
 let last=performance.now()/1000;
 function frame(){const now=performance.now()/1000,dt=Math.min(.05,now-last);last=now;try{update(dt,now);cam(dt);hud(dt);skyDome.position.copy(camera.position);stars.position.copy(camera.position);renderer.render(scene,camera)}catch(e){console.error(e)}requestAnimationFrame(frame)}
 $('load').remove();$('menu').hidden=false;frame();
+} catch (error) {
+ console.error(error);
+ const loader=document.getElementById('load');
+ if(loader)loader.textContent=window.THREE
+  ? 'Hop Hollow could not start. Try refreshing, or open it in a browser with WebGL enabled.'
+  : 'The meadow could not load. Check your connection and reload.';
 }
 </script>
 </body>
