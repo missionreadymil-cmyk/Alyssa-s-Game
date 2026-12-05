@@ -857,8 +857,149 @@ function animQuad(q,ph,gait,t){const A=gait===2?.85:gait===1?.5:0,G=gait===2;con
 const FOX={c:'#c8642a',belly:'#f4efe6',leg:'#2a1d16',ear:'point',earC:'#3a2418',w:.13,bh:.15,len:.42,h:.38,hr:.12,snout:.17,tail:'bush'};
 const DOGS=[{c:'#d9b67c',belly:'#efdcb8',leg:'#d9b67c',ear:'flop',earC:'#c79f60'},{c:'#2a2624',belly:'#3a3532',leg:'#2a2624',ear:'flop'},{c:'#8a5a32',belly:'#f2efe8',leg:'#f2efe8',ear:'flop',earC:'#6b4426'},{c:'#e9e4da',belly:'#ffffff',leg:'#e9e4da',ear:'point',earC:'#cfc8bb'}].map(d=>({...d,w:.17,bh:.2,len:.5,h:.45,hr:.15,snout:.14,tl:.35}));
 const CAT={c:'#8a857e',belly:'#d8d2c8',leg:'#8a857e',ear:'point',w:.09,bh:.1,len:.27,h:.22,hr:.085,snout:.03,tl:.45};
+// Profile the three predators separately while sharing their foot placement rig.
+function predatorTorso(kind,o){
+ const widths=kind==='cat'?[.04,.72,1,.76,.87,.70,.04]:
+  kind==='fox'?[.04,.75,.94,.70,1,.83,.04]:[.04,.77,.94,.76,1,.85,.04];
+ const heights=kind==='dog'?[.06,.76,.85,.76,1,.92,.08]:[.06,.69,.89,.74,1,.88,.08];
+ const geometry=new THREE.SphereGeometry(1,18,14);
+ const positions=geometry.attributes.position,colors=new Float32Array(positions.count*3);
+ const fur=new THREE.Color(o.c),underside=new THREE.Color(o.belly),dark=new THREE.Color('#55505a'),color=new THREE.Color();
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i),radial=Math.hypot(x,y);
+  const row=Math.min(5.999,(z+1)*3),section=Math.floor(row),mix=row-section;
+  const w=widths[section]+(widths[section+1]-widths[section])*mix;
+  const h=heights[section]+(heights[section+1]-heights[section])*mix;
+  const nx=radial>1e-5?x/radial:0,ny=radial>1e-5?y/radial:0;
+  positions.setXYZ(i,o.w*w*nx,o.bh*h*ny+.025*(1-z*z),z*o.len);
+  color.copy(fur).lerp(underside,ss(.40,.94,-ny)*.9);
+  if(kind==='cat')color.lerp(dark,ss(.15,.8,ny+.42)*ss(.48,.94,Math.cos(z*20+ny*2))*.58);
+  colors[i*3]=color.r;colors[i*3+1]=color.g;colors[i*3+2]=color.b;
+ }
+ geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+ geometry.computeVertexNormals();
+ return geometry;
+}
+const predatorFur=new THREE.MeshLambertMaterial({vertexColors:true});
+function predatorTail(kind,o){
+ const length=kind==='fox'?.56:kind==='cat'?.43:.39;
+ const path=new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0,0,0),new THREE.Vector3(0,kind==='dog'?.055:-.038,-length*.34),
+  new THREE.Vector3(0,kind==='fox'?-.04:.10,-length*.71),
+  new THREE.Vector3(.025,kind==='cat'?.23:kind==='dog'?.18:-.016,-length)
+ ]);
+ const rings=12,sides=8,width=kind==='fox'?.105:kind==='cat'?.029:.043;
+ const geometry=new THREE.TubeGeometry(path,rings,width,sides,false),p=geometry.attributes.position;
+ const center=new THREE.Vector3(),base=new THREE.Color(o.c),end=new THREE.Color(kind==='fox'?'#f3e8d4':'#4c4140');
+ const color=new THREE.Color(),colors=new Float32Array(p.count*3);
+ for(let i=0;i<=rings;i++){
+  const t=i/rings;
+  path.getPointAt(t,center);
+  const radius=kind==='fox'?Math.max(.027,Math.sin(Math.PI*(.16+.84*t))):Math.max(.085,1-t*.91);
+  const marking=kind==='fox'?ss(.70,.79,t):kind==='cat'?(i%3===1?.72:.10):ss(.62,1,t)*.25;
+  color.copy(base).lerp(end,marking);
+  for(let j=0;j<=sides;j++){
+   const k=i*(sides+1)+j;
+   p.setXYZ(k,center.x+(p.getX(k)-center.x)*radius,center.y+(p.getY(k)-center.y)*radius,center.z+(p.getZ(k)-center.z)*radius);
+   colors[k*3]=color.r;colors[k*3+1]=color.g;colors[k*3+2]=color.b;
+  }
+ }
+ geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+ geometry.computeVertexNormals();
+ const mesh=new THREE.Mesh(geometry,predatorFur);
+ mesh.castShadow=true;
+ return mesh;
+}
+function makePredator(kind,o){
+ const root=new THREE.Group(),body=new THREE.Group(),head=new THREE.Group(),tail=new THREE.Group();
+ const fur=M(o.c),cream=M(o.belly),dark=M('#302626'),leg=M(o.leg),inner=M('#b08078');
+ const fox=kind==='fox',cat=kind==='cat',flop=o.ear==='flop';
+ root.rotation.order='YXZ';
+ root.scale.setScalar(o.s||1);
+ root.add(body);
+ body.position.y=o.h;
+ const torso=new THREE.Mesh(predatorTorso(kind,o),predatorFur);
+ torso.castShadow=true;
+ body.add(torso);
+ const neck=part(body,fur,o.w*.75,o.bh*.91,o.len*.27,0,o.bh*.30,o.len*.77);
+ neck.rotation.x=.49;
+ part(body,cream,o.w*.51,o.bh*.70,o.len*.17,0,-o.bh*.049,o.len*.91);
+ head.position.set(0,o.bh*(cat?.88:.98),o.len*.95);
+ body.add(head);
+ const r=o.hr;
+ part(head,fur,r*(cat?.99:.85),r*.88,r,0,r*.12,0);
+ part(head,fox?cream:fur,r*(cat?.74:.71),r*.43,r*(fox?.75:cat?.39:.65),0,-r*.28,r*.73);
+ part(head,fox?fur:cat?cream:fur,r*(fox?.46:.61),r*.42,r*(fox?.76:cat?.38:.70),0,-r*.06,r*(fox?1.01:cat?.84:.99));
+ part(head,dark,r*(fox?.27:.35),r*.205,r*.18,0,-r*.045,r*(fox?1.66:cat?1.15:1.58));
+ const jaw=new THREE.Group();
+ jaw.position.set(0,-r*.31,r*.32);
+ head.add(jaw);
+ part(jaw,dark,r*.50,r*.13,r*.56,0,-r*.025,r*.52);
+ part(jaw,cream,r*.50,r*.17,r*.55,0,-r*.11,r*.53);
+ const ears=[];
+ for(const side of [-1,1]){
+  part(head,cream,r*.30,r*.35,r*.35,side*r*.61,-r*.13,r*.35);
+  part(head,M(cat?'#b7bc65':fox?'#b87937':'#685039'),r*.17,r*.183,r*.135,side*r*.66,r*.26,r*.70);
+  part(head,dark,r*(cat?.057:.11),r*.16,r*.101,side*r*.72,r*.26,r*.75);
+  part(head,M('#f4ead7'),r*.048,r*.048,r*.043,side*r*.74,r*.33,r*.80);
+  const ear=new THREE.Group();
+  ear.position.set(side*r*.55,r*.69,-r*.26);
+  head.add(ear);
+  if(flop){
+   part(ear,M(o.earC||o.c),r*.33,r*.72,r*.37,side*r*.10,-r*.37,0).rotation.z=side*.24;
+  }else{
+   const shell=new THREE.Mesh(new THREE.ConeGeometry(1,2,12),M(o.earC||o.c));
+   shell.scale.set(r*.38,r*(fox?.76:.57),r*.235);
+   shell.position.y=r*.41;
+   ear.add(shell);
+   part(ear,inner,r*.20,r*.38,r*.052,0,r*.42,r*.16);
+   ear.rotation.z=-side*.25;
+  }
+  ears.push({ear,side});
+ }
+ tail.position.set(0,o.bh*.38,-o.len*.90);
+ tail.add(predatorTail(kind,o));
+ body.add(tail);
+ const upper=o.h*.46,lower=o.h*.52,legs=[];
+ for(const front of [true,false])for(const side of [-1,1]){
+  const J=limb(body,side*o.w*.65,-o.h*.07,(front?.66:-.65)*o.len,
+   [[fur,upper,o.w*(front?.34:.42),o.w*.20],[leg,lower,o.w*.20,o.w*.135],[leg,o.h*.115,o.w*.19,o.w*.19]]);
+  part(J[0],fur,o.w*(front?.39:.51),o.h*.27,o.w*.55,0,-upper*.12,0);
+  part(J[2],leg,o.w*.24,o.h*.09,o.w*.32,0,-o.h*.05,o.w*.09);
+  legs.push(J);
+ }
+ scene.add(root);
+ return {root,body,head,jaw,tail,ears,legs,kind,o,upper,lower};
+}
+function animatePredator(p,phase,gait,time,state){
+ const fast=gait===2,cat=p.kind==='cat',dog=p.kind==='dog',fox=p.kind==='fox';
+ const bob=gait?Math.sin(phase*2)*p.o.h*(fast?.095:.041):0;
+ p.body.position.y=p.o.h+bob;
+ p.body.rotation.x=gait?Math.sin(phase)*(fast?.115:.027):0;
+ p.legs.forEach((J,i)=>{
+  const offset=fast?[0,.72,2.65,3.37][i]:[0,Math.PI,Math.PI*.68,Math.PI*1.68][i];
+  const cycle=(phase+offset)/(Math.PI*2)%1,stance=fast?.45:.62;
+  const stride=(fast?.39:.24)*p.o.h;
+  const swing=ss(stance,1,cycle);
+  const reach=cycle<stance?stride*(1-2*cycle/stance):stride*(2*swing-1);
+  const lift=!gait||cycle<stance?0:Math.sin((cycle-stance)/(1-stance)*Math.PI)*p.o.h*(fast?.40:.23);
+  const down=p.o.h*(.93-.12)+bob-lift;
+  const length=Math.min(p.upper+p.lower-.001,Math.hypot(down,gait?reach:0));
+  const bend=(i<2?1:-1)*Math.acos((length*length-p.upper*p.upper-p.lower*p.lower)/(2*p.upper*p.lower));
+  const hip=Math.atan2(gait?-reach:0,down)-Math.atan2(p.lower*Math.sin(bend),p.upper+p.lower*Math.cos(bend));
+  J[0].rotation.x=hip;
+  J[1].rotation.x=bend;
+  J[2].rotation.x=-hip-bend-p.body.rotation.x+lift;
+ });
+ p.head.rotation.x=(state==='chase'? .11:0)-p.body.rotation.x*.55+Math.sin(time*1.8)*.045;
+ p.head.rotation.y=gait?0:Math.sin(time*.79)*.25;
+ p.jaw.rotation.x=dog&&(fast||state==='chase')?.15+Math.sin(time*13)*.045:0;
+ p.tail.rotation.x=(cat?.33:fox?-.11:.16)+(fast?Math.sin(phase)*.13:0);
+ p.tail.rotation.y=Math.sin(time*(dog?5.5:2.1))*(dog?.36:cat?.18:.11);
+ for(const {ear,side} of p.ears)ear.rotation.x=Math.sin(time*2.2+side*.8)*.07+(fast?-.16:0);
+}
 const preds=[];
-function addPred(kind,o,x,z,bounds){const m=makeQuad(o);m.root.visible=false;preds.push({kind,m,x,z,yaw:R(0,6),home:{x,z},bounds,st:'wander',t:0,tgt:null,ph:0,seenT:0,cool:0,sleepDay:rnd()<.6,bark:0})}
+function addPred(kind,o,x,z,bounds){const m=makePredator(kind,o);m.root.visible=false;preds.push({kind,m,x,z,yaw:R(0,6),home:{x,z},bounds,st:'wander',t:0,tgt:null,ph:0,seenT:0,cool:0,sleepDay:rnd()<.6,bark:0})}
 DENS.forEach(([x,z])=>addPred('fox',FOX,x,z+1.5,null));
 LOTS.filter(L=>L.dog).forEach((L,i)=>addPred('dog',{...DOGS[i%4],s:R(.85,1.2)},(L.yard.x0+L.yard.x1)/2,(L.yard.z0+L.yard.z1)/2,L.yard));
 addPred('dog',{...DOGS[0],s:1.15},18,-276,{x0:-6,x1:30,z0:-312,z1:-266});
@@ -1800,7 +1941,7 @@ function predUpdate(dt,t,cover){
   else if(p.st==='leave'){p.t+=dt;const aw=Math.hypot(dx,dz)||1;p.tgt={x:p.x-dx/aw*5,z:p.z-dz/aw*5};sp=2.5;if(p.t>3.5){p.st='wander';p.tgt=null}}
   if(p.tgt&&sp>0){const tx=p.tgt.x-p.x,tz=p.tgt.z-p.z,td=Math.hypot(tx,tz);if(td>.1){let nx=p.x+tx/td*sp*dt,nz=p.z+tz/td*sp*dt;if(p.bounds){nx=Math.max(p.bounds.x0,Math.min(p.bounds.x1,nx));nz=Math.max(p.bounds.z0,Math.min(p.bounds.z1,nz))}
     if(!isWater(nx,nz)&&!houseHit(nx,nz)){p.x=nx;p.z=nz}else p.tgt=null;const ty=Math.atan2(tx,tz);p.yaw+=Math.atan2(Math.sin(ty-p.yaw),Math.cos(ty-p.yaw))*Math.min(1,dt*6)}}
-  const gait=sp>4?2:sp>0?1:0;p.ph+=dt*(gait===2?11:gait?6:0);p.m.root.position.set(p.x,gH(p.x,p.z),p.z);const[tp,tr]=slopeTilt(p.x,p.z,p.yaw);p.m.root.rotation.set(tp,p.yaw,tr);animQuad(p.m,p.ph,gait,t)}
+  const gait=sp>4?2:sp>0?1:0;p.ph+=dt*(gait===2?11:gait?6:0);p.m.root.position.set(p.x,gH(p.x,p.z),p.z);const[tp,tr]=slopeTilt(p.x,p.z,p.yaw);p.m.root.rotation.set(tp,p.yaw,tr);animatePredator(p.m,p.ph,gait,t,p.st)}
  if(chaser)msg(`A ${chaser.kind} is chasing you! Run to your burrow or dive into cover!`,'pred');else msg('','pred')}
 function caught(p,ax,az){const dmg={fox:35,dog:15,cat:10}[p.kind];P.hp=Math.max(1,P.hp-dmg);P.joy=Math.max(0,P.joy-15);play('squeak',P.x,P.z,1);puff(P.x,P.y+.3,P.z,breed.belly,8);
  const[x,z]=findSpot(P.x+ax*2.5,P.z+az*2.5);P.x=x;P.z=z;P.y=gH(x,z);p.st='leave';p.t=0;p.cool=18;
