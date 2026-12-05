@@ -409,7 +409,28 @@ function pool(geo,mat,cap,shadow,colored){const m=new THREE.InstancedMesh(geo,ma
 function padd(p,x,y,z,sx,sy,sz,ry,rx,rz,col){if(p.n>=p.cap)return -1;setI(p.m,p.n,x,y,z,sx,sy,sz,ry,rx,rz);if(col)p.m.setColorAt(p.n,col);return p.n++}
 function pfin(p){p.m.count=p.n;p.m.instanceMatrix.needsUpdate=true;if(p.m.instanceColor)p.m.instanceColor.needsUpdate=true}
 const TP=SPECIES.map(f=>({near:pool(f(false),swayMat(1,1.5),900,true,true),far:pool(f(true),swayMat(1,1.5),2600,false,true)}));
-const PL={bush:pool(BLOB,swayMat(.6,.2,false),2500,true,true),rock:pool(new THREE.IcosahedronGeometry(1,0),M('#ffffff'),900,true,true),log:pool(CYL,M('#5e4329'),200,true),stump:pool(new THREE.CylinderGeometry(.85,1,1,8),M('#5e4329'),300,true),
+function weatheredRock(){
+ const geometry=new THREE.IcosahedronGeometry(1,2);
+ const p=geometry.attributes.position;
+ const n=geometry.attributes.normal;
+ const colors=new Float32Array(p.count*3);
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+  const profile=1+.10*Math.sin(3*x+2*z)*Math.cos(3*y)-.06*Math.sin(5*z-3*y);
+  const px=x*profile+.12*y,pz=z*profile;
+  p.setXYZ(i,px,y*profile,pz);
+  // Smooth normal variation follows the same profile across the mesh seams.
+  const nx=x-.09*Math.cos(3*x+2*z),ny=y+.07*Math.sin(3*y),nz=z+.10*Math.cos(5*z-3*y);
+  const length=Math.hypot(nx,ny,nz);
+  n.setXYZ(i,nx/length,ny/length,nz/length);
+  const shade=.84+.14*vn(px*3.7+pz,y*3.7+pz)+.05*vn(px*9,y*9+pz);
+  colors[i*3]=colors[i*3+1]=colors[i*3+2]=shade;
+ }
+ geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+ geometry.computeBoundingSphere();
+ return geometry;
+}
+const PL={bush:pool(BLOB,swayMat(.6,.2,false),2500,true,true),rock:pool(weatheredRock(),new THREE.MeshLambertMaterial({vertexColors:true}),900,true,true),rockAngular:pool(new THREE.IcosahedronGeometry(1,0),M('#ffffff'),900,true,true),log:pool(CYL,M('#5e4329'),200,true),stump:pool(new THREE.CylinderGeometry(.85,1,1,8),M('#5e4329'),300,true),
  shS:pool(CYL,M('#f1e6d2'),1500),shC:pool(new THREE.SphereGeometry(1,10,6,0,6.3,0,1.5),M('#ffffff'),1500,false,true),flS:pool(CYL,M('#5a8a2e'),7000),flB:pool(SPL,M('#ffffff'),7000,false,true)};
 {// fern: a fan of drooping fronds
  const L=[];for(let i=0;i<7;i++){const a=i/7*6.283;L.push(gp(new THREE.ConeGeometry(.09,.7,3),MX(Math.cos(a)*.3,.22,Math.sin(a)*.3,1,1,.2,Math.PI/2-.6,-a+Math.PI/2,0),['#3f7a2e','#4d8a36'][i%2],.25))}
@@ -567,7 +588,13 @@ function rebuild(pcx,pcz){
  for(let i=-CR;i<=CR;i++)for(let j=-CR;j<=CR;j++){const ch=getChunk(pcx+i,pcz+j),nearC=Math.max(Math.abs(i),Math.abs(j))<=1;ch.active=true;
   for(const[x,z,sp,s,ry,tn]of ch.trees){const p=nearC?TP[sp].near:TP[sp].far;padd(p,x,H(x,z)-.1,z,s,s,s,ry,0,0,tmpC.setRGB(tn,tn,tn*.95))}
   for(const[x,z,s,ry]of ch.bush)padd(PL.bush,x,H(x,z)+.45*s,z,1.3*s,.85*s,1.3*s,ry,0,0,tmpC.setHSL(.27+(hash(x,z)-.5)*.06,.45,.2+hash(z,x)*.1));
-  for(const[x,z,s,ry]of ch.rock)padd(PL.rock,x,H(x,z)+.12*s,z,s*1.2,s*.7,s,ry,0,0,tmpC.setHSL(.1,.05,.45+hash(x,z)*.15));
+  for(const[x,z,s,ry]of ch.rock){
+   const shape=hash(x+17,z-23),shade=hash(x,z);
+   const rocks=shape<.14?PL.rockAngular:PL.rock;
+   const height=s*(.55+hash(z+4,x)*.22);
+   const hue=shade<.45?.61:.09;
+   padd(rocks,x,H(x,z)+.12*s,z,s*1.2,height,s,ry,0,0,tmpC.setHSL(hue,.07,.43+shade*.19));
+  }
   for(const[x,z,l,ry]of ch.log)padd(PL.log,x,H(x,z)+.3,z,.32,l,.32,ry,0,Math.PI/2);
   for(const[x,z,s]of ch.stump)padd(PL.stump,x,H(x,z)+s/2,z,s,s,s);
   for(const[x,z,s,brown]of ch.shroom){const y=H(x,z);padd(PL.shS,x,y+.05*s,z,.025*s,.1*s,.025*s);padd(PL.shC,x,y+.09*s,z,.08*s,.06*s,.08*s,0,0,0,tmpC.set(brown?'#b08a5a':'#c8452f'))}
