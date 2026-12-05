@@ -506,9 +506,9 @@ const winMat=new THREE.MeshBasicMaterial({color:'#9fd0e8'});
   eave:pool(BOX,M('#e2ded1'),houseCount*4),
   ridge:pool(BOX,M('#ffffff'),houseCount,false,true),
   door:pool(BOX,M('#ffffff'),houseCount,false,true),
-  win:pool(BOX,winMat,houseCount*11),
-  frame:pool(BOX,M('#f0e8d7'),houseCount*25),
-  sill:pool(BOX,M('#e5dece'),houseCount*8),
+  win:pool(BOX,winMat,houseCount*13),
+  frame:pool(BOX,M('#f0e8d7'),houseCount*37),
+  sill:pool(BOX,M('#e5dece'),houseCount*12),
   shutter:pool(BOX,M('#ffffff'),houseCount*4,false,true),
   stoop:pool(BOX,M('#b5a99b'),houseCount*2),
   knob:pool(SPL,M('#bb8d4e'),houseCount),
@@ -516,7 +516,7 @@ const winMat=new THREE.MeshBasicMaterial({color:'#9fd0e8'});
   chimCap:pool(BOX,M('#75645d'),houseCount),
   post:pool(BOX,M('#f4f1ea'),7800,true),rail:pool(BOX,M('#f4f1ea'),15500),mbox:pool(BOX,M('#3a5a7a'),130),dash:pool(BOX,M('#e8e0b0'),900),dh:pool(BOX,M('#9a6a42'),40,true),dhr:pool(PYR,M('#6b3f2a'),40,true),bed:pool(BOX,M('#4b3523'),260)};
  const house=(x,z,w,h,d,wall,roof,face)=>{
-  const y=H(x,z),style=hash(x+7,z-9),rise=style<.34?2.55:style<.68?3.25:3.85;
+  const y=H(x,z),style=hash(x+7,z-9),rise=h<4.5?1.85:style<.34?2.55:style<.68?3.25:3.85;
   const alongX=style>.68;
   const span=alongX?d:w,length=alongX?w:d,heading=alongX?Math.PI/2:0;
   const paint=new THREE.Color(wall),shingle=new THREE.Color(roof);
@@ -561,25 +561,145 @@ const winMat=new THREE.MeshBasicMaterial({color:'#9fd0e8'});
    window(side*w*.24,3.08,entry,front+Math.PI,false);
    window(side*d*.21,2.9,w/2,Math.PI/2,false);
    window(side*d*.21,2.9,w/2,-Math.PI/2,false);
+   if(h>=6){
+    window(side*w*.27,4.82,entry,front,false);
+    window(side*w*.24,4.92,entry,front+Math.PI,false);
+   }
   }
   if(rnd()<.6){
    place(HP.chim,span*.23,h+rise*.76,length*.17,.62,2.05,.76);
    place(HP.chimCap,span*.23,h+rise*.76+1.07,length*.17,.81,.18,.94);
   }
  };
+ const detail=pool(BOX,M('#ffffff'),houseCount*30,true,true);
+ const pierGeo=new THREE.CylinderGeometry(.68,1,1,4);
+ pierGeo.rotateY(Math.PI/4);
+ const porchPost=pool(pierGeo,M('#f3e8d4'),houseCount*2,true);
+ const garageGable=pool(gable,gableMat,houseCount*2,false,true);
+ const garageWall=pool(BOX,wallMat,houseCount,true,true);
+ const garageRoof=pool(BOX,roofMat,houseCount*2,true,true);
+ const garageGlass=pool(BOX,winMat,houseCount*4);
+ const apronMat=M('#a6a49d');
+ function buildingDetail(x,y,z,sx,sy,sz,color,roll=0){
+  padd(detail,x,y,z,sx,sy,sz,0,0,roll,tmpC.set(color));
+ }
+ function craftsmanPorch(x,z,depth,face,roof,width){
+  const y=H(x,z),front=z+face*depth/2,pz=front+face*.78;
+  buildingDetail(x,y+.22,pz,width,.44,1.62,'#a99c8b');
+  buildingDetail(x,y+.11,front+face*1.79,1.85,.24,.46,'#b9ab98');
+  buildingDetail(x,y+2.91,pz,width+.45,.19,1.87,'#ece1ca');
+  const lean=.18;
+  padd(detail,x,y+3.09,pz,width+.64,.17,1.96,0,face*lean,0,tmpC.set(roof));
+  for(const side of [-1,1]){
+   const px=x+side*(width/2-.35),postZ=front+face*1.39;
+   buildingDetail(px,y+.66,postZ,.55,.90,.53,'#998270');
+   padd(porchPost,px,y+1.91,postZ,.26,1.80,.26);
+   buildingDetail(px,y+1.13,postZ,.49,.11,.48,'#c7b39c');
+   RECTS.push({x:px,z:postZ,hx:.27,hz:.26});
+   buildingDetail(x+side*(width/4+.46),y+.95,postZ,width/2-1.02,.085,.105,'#eee4d4');
+  }
+ }
+ function garage(x,z,face,street,wall,roof,wide){
+  const y=H(x,z),w=wide?6.4:5.1,d=6.1,h=3.28,rise=1.48,half=w/2;
+  const front=z+face*d/2,angle=Math.atan2(rise,half);
+  const slope=Math.hypot(rise,half);
+  const cladding=new THREE.Color(wall),shingles=new THREE.Color(roof);
+  padd(garageWall,x,y+h/2,z,w,h,d,0,0,0,cladding);
+  for(const side of [-1,1]){
+   padd(garageGable,x,y+h,z+side*d/2,w,rise,1,0,0,0,cladding);
+   padd(garageRoof,x+side*(half/2+.12),y+h+rise/2-.12*Math.tan(angle),z,slope+.28,.16,d+.52,0,0,-side*angle,shingles);
+  }
+  const doorW=w-.91,doorY=1.19;
+  buildingDetail(x,y+doorY,front+face*.035,doorW+.19,2.49,.11,'#f1e7d7');
+  buildingDetail(x,y+doorY,front+face*.105,doorW,2.29,.10,'#d3cec0');
+  for(let i=1;i<=4;i++){
+   buildingDetail(x,y+.045+i*.46,front+face*.163,doorW,.036,.026,'#8b8b83');
+  }
+  for(let i=0;i<4;i++){
+   const wx=x+(i-1.5)*doorW*.21;
+   buildingDetail(wx,y+1.99,front+face*.175,doorW*.17,.30,.045,'#7d7d70');
+   padd(garageGlass,wx,y+1.99,front+face*.202,doorW*.145,.237,.025);
+  }
+  buildingDetail(x,y+.89,front+face*.195,.28,.045,.047,'#494b46');
+  RECTS.push({x,z,hx:w/2+.12,hz:d/2+.12});
+  const shoulder=street-face*3.62;
+  // The driveway follows terrain along the existing verge.
+  if(Math.abs(shoulder-front)>.6)ribbon(x,Math.min(front,shoulder),x,Math.max(front,shoulder),w-.35,apronMat,.058);
+ }
  const fence=(x0,z0,x1,z1)=>{const L=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(L/2.5)),ry=Math.atan2(x1-x0,z1-z0);let px,pz,py;
   for(let i=0;i<=n;i++){const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n,y=H(x,z);padd(HP.post,x,y+.55,z,.12,1.1,.12);if(i){const mx=(x+px)/2,mz=(z+pz)/2,my=(y+py)/2;for(const hh of[.6,.95])padd(HP.rail,mx,my+hh,mz,.05,.07,L/n,ry)}px=x;pz=z;py=y}};
- house(HX,HZ,16,7,12,'#e9dcc6','#8a4b3b',-1);fence(58,-40,58,40);fence(58,-40,116,-40);fence(58,40,116,40);
+ house(HX,HZ,16,5.65,12,'#e9dcc6','#8a4b3b',-1);craftsmanPorch(HX,HZ,12,-1,'#8a4b3b',6.2);fence(58,-40,58,40);fence(58,-40,116,-40);fence(58,40,116,40);
  for(let i=0;i<4;i++){const bz=-22+i*5;padd(HP.bed,75,H(75,bz)+.03,bz,18,.06,2.4);for(let j=0;j<8;j++)sfood(i%2?'lettuce':'carrot',68+j*2+R(-.2,.2),bz+R(-.4,.4))}
- for(const L of LOTS){house(L.hx,L.hz,12,6,10,L.wall,L.roof,-L.sd);const bz=L.sd>0?L.z1:L.z0,hb=L.hz+L.sd*5;fence(L.x0,hb,L.x0,bz);fence(L.x1,hb,L.x1,bz);fence(L.x0,bz,L.x1,bz);
+ for(const L of LOTS){
+  const style=hash(L.hx+17,L.hz);
+  const ranch=style<.36,bungalow=style>=.36&&style<.68;
+  const height=ranch?4.25:bungalow?4.85:6.0;
+  house(L.hx,L.hz,12,height,10,L.wall,L.roof,-L.sd);
+  if(bungalow)craftsmanPorch(L.hx,L.hz,10,-L.sd,L.roof,5.2);
+  if(ranch||style>.79){
+   const side=hash(L.hx,L.hz+31)<.5?-1:1;
+   garage(L.hx+side*10.9,L.hz-L.sd*(ranch?1.1:0),-L.sd,L.za,L.wall,L.roof,ranch);
+  }
+  const bz=L.sd>0?L.z1:L.z0,hb=L.hz+L.sd*5;fence(L.x0,hb,L.x0,bz);fence(L.x1,hb,L.x1,bz);fence(L.x0,bz,L.x1,bz);
   const mx=L.hx+4.5,mz=L.za+L.sd*4.8,my=H(mx,mz);padd(HP.post,mx,my+.5,mz,.1,1,.1);padd(HP.mbox,mx,my+1.05,mz,.3,.28,.5);
   if(L.garden){const gz=L.hz+L.sd*15;for(const dx of[-4,4]){padd(HP.bed,L.hx+dx,H(L.hx+dx,gz)+.03,gz,2.2,.06,7);for(let j=0;j<5;j++)sfood(j%2?'lettuce':'carrot',L.hx+dx+R(-.4,.4),gz-3+j*1.5)}}
   if(L.dog){const dx=L.hx-11,dz=L.hz+L.sd*10,dy=H(dx,dz);padd(HP.dh,dx,dy+.6,dz,1.4,1.2,1.6);padd(HP.dhr,dx,dy+1.55,dz,1.25,.8,1.4);RECTS.push({x:dx,z:dz,hx:.8,hz:.9})}}
  for(const za of AV){ribbon(124,za,500,za,7,roadMat,.05);for(let x=130;x<496;x+=7)padd(HP.dash,x,H(x,za)+.1,za,2.6,.02,.16)}
  for(const cx of CROSS){ribbon(cx,-356,cx,356,7,roadMat,.045)}
- // farm: red barn, silo, hay bales, scarecrow
- const by=H(10,-290);mesh(BOX,M('#a33a2a'),10,by+4,-290,14,8,20);for(const s of[-1,1]){const r=mesh(BOX,M('#5b3a30'),10+s*3.7,by+9.3,-290,8,.35,21);r.rotation.z=s*.55}
- mesh(BOX,M('#f2ede2'),10,by+2.6,-279.95,5,5.2,.15,false);mesh(CYL,M('#c9c4b8'),26,H(26,-290)+7.5,-290,3,15,3);mesh(SPH,M('#9a9a92'),26,H(26,-290)+15,-290,3,2,3);
+ // Sunny Acres: a gambrel dairy barn with a loft, track doors and a vented cupola.
+ const by=H(10,-290),barnX=10,barnZ=-290,frontZ=barnZ+10;
+ const boardTexture=wallMat.map.clone();
+ boardTexture.center.set(.5,.5);
+ boardTexture.rotation=Math.PI/2;
+ boardTexture.needsUpdate=true;
+ const barnSiding=new THREE.MeshLambertMaterial({color:'#a9473b',map:boardTexture,side:THREE.DoubleSide});
+ const barnRoof=new THREE.MeshLambertMaterial({color:'#54504b',map:roofMat.map});
+ mesh(BOX,barnSiding,barnX,by+4,barnZ,14,8,20);
+ mesh(BOX,M('#a29683'),barnX,by+.42,barnZ,14.13,.88,20.12,false);
+ const profile=[[-7,0],[-4.55,3.75],[0,5.12],[4.55,3.75],[7,0]];
+ const barnEnd=new THREE.Shape();
+ barnEnd.moveTo(...profile[0]);
+ for(const point of profile.slice(1))barnEnd.lineTo(...point);
+ barnEnd.closePath();
+ const barnGable=new THREE.ShapeGeometry(barnEnd);
+ for(const side of [-1,1])mesh(barnGable,barnSiding,barnX,by+8,barnZ+side*9.98,1,1,1,false);
+ for(let i=1;i<profile.length;i++){
+  const [ax,ay]=profile[i-1],[bx,byRoof]=profile[i];
+  const angle=Math.atan2(byRoof-ay,bx-ax),length=Math.hypot(bx-ax,byRoof-ay);
+  const panel=mesh(BOX,barnRoof,barnX+(ax+bx)/2,by+8+(ay+byRoof)/2,barnZ,length+.28,.19,20.78);
+  panel.rotation.z=angle;
+  for(const side of [-1,1]){
+   const fascia=mesh(BOX,M('#e8d8bf'),panel.position.x,panel.position.y-.08,barnZ+side*10.45,length+.15,.17,.12,false);
+   fascia.rotation.z=angle;
+  }
+ }
+ const timber=M('#ead9bd'),doorWood=M('#7d362e'),track=M('#54463d');
+ mesh(BOX,track,barnX,by+5.49,frontZ+.15,7.25,.11,.18,false);
+ for(const side of [-1,1]){
+  const doorX=barnX+side*1.34;
+  mesh(BOX,doorWood,doorX,by+2.93,frontZ+.11,2.62,4.94,.19,false);
+  for(const edge of [-1,1])mesh(BOX,timber,doorX+edge*1.24,by+2.93,frontZ+.245,.11,4.98,.09,false);
+  for(const h of [.51,2.75,5.38])mesh(BOX,timber,doorX,by+h,frontZ+.248,2.62,.12,.09,false);
+  for(const h of [1.64,4.08]){
+   const brace=mesh(BOX,timber,doorX,by+h,frontZ+.255,3.31,.12,.08,false);
+   brace.rotation.z=side*(h<2?-.68:.74);
+  }
+  for(const dz of [-6,0,6]){
+   mesh(BOX,timber,barnX+side*7.035,by+4.03,barnZ+dz,.14,1.48,1.65,false);
+   mesh(BOX,winMat,barnX+side*7.12,by+4.03,barnZ+dz,.055,1.22,1.36,false);
+   mesh(BOX,timber,barnX+side*7.16,by+4.03,barnZ+dz,.069,1.23,.075,false);
+  }
+ }
+ mesh(BOX,timber,barnX,by+9.66,frontZ+.067,1.69,1.72,.15,false);
+ mesh(BOX,doorWood,barnX,by+9.66,frontZ+.164,1.41,1.44,.08,false);
+ mesh(BOX,timber,barnX,by+9.65,frontZ+.22,1.33,.084,.058,false);
+ mesh(BOX,timber,barnX,by+13.78,barnZ,1.27,1.50,1.36,true);
+ for(const side of [-1,1])for(let i=0;i<4;i++)mesh(BOX,track,barnX,by+13.57+i*.16,barnZ+side*.694,.78,.062,.033,false);
+ mesh(PYR,barnRoof,barnX,by+14.82,barnZ,1.12,.78,1.12,true);
+ const siloY=H(26,-290);
+ mesh(CYL,M('#b7b2a9'),26,siloY+7.5,-290,3,15,3);
+ mesh(SPH,M('#898c87'),26,siloY+15,-290,3,2,3);
+ for(let i=1;i<=8;i++)mesh(CYL,M('#96958d'),26,siloY+i*1.69,-290,3.035,.068,3.035,false);
  const bale=pool(new THREE.CylinderGeometry(.75,.75,1.3,12),M('#d8b968'),30,true);for(let i=0;i<14;i++){const x=R(-8,34),z=R(-318,-262);if(Math.abs(x-10)<9&&Math.abs(z+290)<12)continue;padd(bale,x,H(x,z)+.75,z,1,1,1,R(0,6),0,Math.PI/2);RECTS.push({x,z,hx:.7,hz:.7})}pfin(bale);
  {const sx=-18,sz=-200,sy=H(sx,sz);mesh(CYL,M('#6b4a2f'),sx,sy+1.2,sz,.05,2.4,.05);mesh(BOX,M('#3a5a8a'),sx,sy+1.7,sz,.7,.8,.3);mesh(SPH,M('#e8d6a0'),sx,sy+2.35,sz,.22,.22,.22);mesh(CONE,M('#c9a050'),sx,sy+2.6,sz,.4,.3,.4)}
  for(const F of FIELDS){if(F.crop==='corn'){for(let x=F.x0+.8;x<F.x1;x+=1.05)for(let z=F.z0+.6;z<F.z1;z+=.95){const k=CK(x,z);if(!SCORN.has(k))SCORN.set(k,[]);SCORN.get(k).push([x+R(-.15,.15),z+R(-.15,.15),R(.85,1.1),R(0,6.3)])}}
@@ -588,6 +708,7 @@ const winMat=new THREE.MeshBasicMaterial({color:'#9fd0e8'});
  const bb=H(66,22);mesh(CYL,M('#cfc8bb'),66,bb+.5,22,.15,1,.15);mesh(CYL,M('#cfc8bb'),66,bb+1,22,.6,.12,.6);mesh(CYL,M('#7fbad6'),66,bb+1.07,22,.5,.02,.5,false);RECTS.push({x:66,z:22,hx:.3,hz:.3});
  fence(32,-334,48,-334);fence(48,-334,48,-250);fence(48,-250,32,-250);fence(32,-250,32,-334);
  Object.values(HP).forEach(pfin);
+ [detail,porchPost,garageGable,garageWall,garageRoof,garageGlass].forEach(pfin);
 }
 const DENS=[[-5,232],[42,300],[-22,385],[-95,-62],[-262,118],[-205,-262],[-48,-262]];
 for(const[x,z]of DENS){const y=H(x,z);mesh(SPH,dirtOut,x,y,z+.9,1.3,.35,1,true);const h=mesh(new THREE.CircleGeometry(.45,16),new THREE.MeshBasicMaterial({color:'#160d06'}),x,y+.03,z,1,1.3,1,false);h.rotation.x=-Math.PI/2}
