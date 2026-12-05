@@ -26,10 +26,23 @@ button{font:inherit;color:inherit;cursor:pointer}
 <style>
 #load{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#9fd3f2;font:600 22px Fredoka,sans-serif;color:#fff;text-shadow:0 2px 0 #3d6e8a}
 #menu[hidden]{display:none}
+
 #menu{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;padding:max(14px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
 #menu h1{margin:0;text-align:center;font:700 clamp(42px,10vw,68px)/1 Fredoka,sans-serif;color:#fff;text-shadow:0 3px 0 #4a7a2a,0 8px 18px rgba(0,0,0,.25)}
 #menu .tag{text-align:center;color:#fff;font:600 17px Fredoka,sans-serif;text-shadow:0 2px 4px rgba(0,0,0,.35);margin:6px 0 0}
 .sheet{pointer-events:auto;background:var(--cream);border-radius:24px;padding:14px 14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:620px;width:100%;margin:0 auto;max-height:62vh;overflow-y:auto;touch-action:pan-y}
+/* Keep the shared game canvas visible beside the title and choices. */
+#menu{background:linear-gradient(180deg,rgba(16,35,26,.23),transparent 29%)}
+#menu .sheet{background:rgba(255,248,236,.96)}
+@media(min-width:900px) and (min-height:560px){
+ #menu{justify-content:center;align-items:flex-start;gap:18px;padding:32px clamp(24px,4vw,64px);background:linear-gradient(90deg,rgba(16,35,26,.52),rgba(16,35,26,.13) 43%,transparent 66%)}
+ #menu .menu-title{width:min(410px,39vw)}
+ #menu h1,#menu .tag{text-align:left}
+ #menu .sheet{width:min(410px,39vw);margin:0;max-height:calc(100dvh - 210px)}
+}
+@media(max-width:899px),(max-height:559px){
+ #menu .sheet{max-height:min(53dvh,440px)}
+}
 .sheet h2{font:600 17px Fredoka,sans-serif;margin:2px 4px 8px}
 .breeds{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 8px;touch-action:pan-x pan-y}
 .breed{flex:none;scroll-snap-align:start;width:128px;text-align:left;padding:9px 10px;border-radius:16px;background:#fff;border:3px solid var(--soft)}
@@ -47,7 +60,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 <div id="load">Growing the meadow…</div>
 <div id="menu" hidden>
-  <div><h1>Hop Hollow</h1><p class="tag">Be a bunny. Explore, nibble, dig and stay safe.</p></div>
+  <div class="menu-title"><h1>Hop Hollow</h1><p class="tag">Be a bunny. Explore, nibble, dig and stay safe.</p></div>
   <div class="sheet">
     <h2>Choose your bunny</h2>
     <div class="breeds" id="breeds"></div>
@@ -372,33 +385,101 @@ function merge(list){let n=0;list.forEach(g=>n+=g.attributes.position.count);con
  list.forEach(g=>{P.set(g.attributes.position.array,o*3);N.set(g.attributes.normal.array,o*3);C.set(g.attributes.color.array,o*3);o+=g.attributes.position.count});
  const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(P,3));m.setAttribute('normal',new THREE.BufferAttribute(N,3));m.setAttribute('color',new THREE.BufferAttribute(C,3));return m}
 const MX=(x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>{D.position.set(x,y,z);D.rotation.set(rx,ry,rz);D.scale.set(sx,sy,sz);D.updateMatrix();return D.matrix.clone()};
-const LEAF=['#487339','#688d43','#81a450','#567f42'];
-function oak(lo){const L=[gp(new THREE.CylinderGeometry(.3,.46,4.4,lo?6:9,lo?1:3),MX(0,2.2,0,1,1,1),'#5a4330',.2)];
- if(!lo){for(let i=0;i<4;i++){const a=i*1.6+.4;L.push(gp(new THREE.CylinderGeometry(.07,.14,2.6,5),MX(Math.cos(a)*.75,3.9,Math.sin(a)*.75,1,1,1,Math.sin(a)*.75,0,-Math.cos(a)*.75),'#5a4330',.2))}
-  for(let i=0;i<7;i++){const a=i*.9,r=1.7;L.push(gp(leafShell(false),MX(Math.cos(a)*r,5+R(-.5,.9),Math.sin(a)*r,R(1.4,1.9),R(1.1,1.5),R(1.4,1.9)),LEAF[i%4],.3,i+1))}
-  L.push(gp(leafShell(false),MX(0,6.4,0,2,1.6,2),LEAF[1],.3,9))}
- else{L.push(gp(leafShell(true),MX(0,5.6,0,3.3,2.6,3.3),LEAF[1],.3,3))}return merge(L)}
-function pineTier(lo){
- const profile=[[0,-.76],[.70,-.7],[.98,-.54],[.87,-.34],[.66,.02],[.42,.38],[.21,.72],[0,1]]
-  .map(([radius,y])=>new THREE.Vector2(radius,y));
- return new THREE.LatheGeometry(profile,lo?6:9);
+const LEAF=['#476b35','#69894a','#879b54','#557743'];
+const shootAxis=new THREE.Vector3(0,1,0);
+function treeBranch(a,b,r0,r1,color,sides=7){
+ const start=new THREE.Vector3(...a),finish=new THREE.Vector3(...b),delta=finish.clone().sub(start);
+ const rotation=new THREE.Quaternion().setFromUnitVectors(shootAxis,delta.clone().normalize());
+ const matrix=new THREE.Matrix4().compose(start.lerp(finish,.5),rotation,new THREE.Vector3(1,1,1));
+ return gp(new THREE.CylinderGeometry(r1,r0,delta.length(),sides,1),matrix,color,.14);
 }
-function pine(lo){const L=[gp(new THREE.CylinderGeometry(.14,.32,7.6,lo?5:8),MX(0,3.8,0,1,1,1),'#4f3726',.2)],n=lo?3:5;
- for(let i=0;i<n;i++){const k=i/n,r=2.4-k*1.9,y=2.3+k*6.2;L.push(gp(pineTier(lo),MX(Math.sin(i)*.12,y,Math.cos(i)*.12,r,lo?1.8:1.32,r,0,i*.7),['#315d43','#477653','#396b50'][i%3],.25))}
- L.push(gp(pineTier(true),MX(0,lo?8.45:8.8,0,.42,.95,.42),'#2e5a2f',.2));return merge(L)}
-function birch(lo){const t=gp(new THREE.CylinderGeometry(.11,.19,6.6,lo?5:8,lo?2:8),MX(0,3.3,0,1,1,1,0,0,.05),'#e9e5dc',.08),p=t.attributes.position,c=t.attributes.color;
- for(let i=0;i<p.count;i++){if(hash(Math.floor(p.getY(i)*3.3),Math.floor(Math.atan2(p.getZ(i),p.getX(i))*2))>.74)c.setXYZ(i,.17,.15,.14)}
- const L=[t],LC=['#7fa84a','#8fb85a','#6f9a40'];for(let i=0;i<(lo?2:6);i++){const a=i*1.2;L.push(gp(leafShell(lo),MX(Math.cos(a)*.8+.25,5.4+i*.35,Math.sin(a)*.8,R(.9,1.3)*(lo?1.5:1),R(1,1.4)*(lo?1.4:1),R(.9,1.3)*(lo?1.5:1)),LC[i%3],.3,i+20))}return merge(L)}
-function willow(lo){const L=[gp(new THREE.CylinderGeometry(.38,.56,3.4,lo?6:9),MX(0,1.7,0,1,1,1),'#5d4a36',.2),gp(leafShell(lo),MX(0,4.4,0,2.5,1.4,2.5),'#6f9446',.3,31)];
- const n=lo?6:10;
- for(let i=0;i<n;i++){
-  const a=i/n*Math.PI*2,r=R(1.7,2.5),length=R(1.2,1.85);
-  const y=3.44+Math.sin(i*2.4)*.36,width=.72+hash(i,17)*.24;
-  L.push(gp(leafShell(true),
-   MX(Math.cos(a)*r,y,Math.sin(a)*r,width,length,width,Math.sin(a)*.24,0,-Math.cos(a)*.24),
-   ['#6f9b51','#98b95b','#57854c'][i%3],.22,i+40));
+function canopy(lo,x,y,z,w,h,d,color,seed,rx=0,rz=0){
+ return gp(leafShell(lo),MX(x,y,z,w,h,d,rx,0,rz),color,.29,seed);
+}
+function oak(lo){
+ const parts=[treeBranch([0,0,0],[-.12,4.56,.10],.47,.24,'#6b5540',lo?7:10),
+  canopy(lo,0,5.35,0,2.30,1.75,2.05,LEAF[1],19)];
+ const count=lo?4:7;
+ for(let i=0;i<count;i++){
+  const angle=i*2.399,r=1.56+.59*hash(i,41),x=Math.cos(angle)*r,z=Math.sin(angle)*r;
+  const lift=4.73+hash(i,42)*1.45;
+  if(!lo)parts.push(treeBranch([-.05,2.9+(i%3)*.34,.04],[x*.93,lift-.18,z*.93],.134,.036,'#6f5941'));
+  parts.push(canopy(true,x,lift,z,1.16+.53*hash(i,43),.88+.41*hash(i,44),1.35,LEAF[i%4],23+i));
+  if(!lo)parts.push(canopy(true,x*.86,lift+.76,z*.80,.82,.72,1.0,LEAF[(i+1)%4],31+i));
  }
- return merge(L)}
+ return merge(parts);
+}
+function pine(lo){
+ const parts=[treeBranch([0,0,0],[.16,8.92,-.09],.33,.049,'#655044',lo?6:9)];
+ const levels=lo?4:6,palette=['#375845','#486c52','#527558','#3b6651'];
+ const top=new THREE.ConeGeometry(.79,2.98,lo?8:11,3);
+ parts.push(gp(top,MX(.11,8.03,-.05,1,1,.91,0,0,-.035),palette[2],.17));
+ for(let level=0;level<levels;level++){
+  const k=level/(levels-1),y=2.65+k*4.95,count=lo?3:5,reach=2.1-1.49*k;
+  for(let j=0;j<count;j++){
+   const id=level*5+j,a=j/count*Math.PI*2+level*.77;
+   const x=Math.cos(a)*reach,z=Math.sin(a)*reach;
+   const tipY=y+.18+(hash(id,52)-.5)*.72;
+   if(!lo&&level<3)parts.push(treeBranch([0,y+.11,0],[x,tipY,z],.075*(1-k*.5),.015,'#6b5641',5));
+   const fan=new THREE.ConeGeometry(1,2,lo?5:7,2);
+   parts.push(gp(fan,MX(x*.63,tipY+.14,z*.63,reach*.56,.69+k*.22,reach*.48,.29*Math.sin(a),a,-.29*Math.cos(a)),palette[(level+j)%4],.22));
+  }
+ }
+ return merge(parts);
+}
+function birch(lo){
+ const parts=[],stems=lo?1:2;
+ for(let i=0;i<stems;i++){
+  const side=i?-1:1,topX=i?-.85:.51,topY=i?6.23:7.05;
+  const trunk=treeBranch([side*.11,0,0],[topX,topY,.20],i?.097:.152,.043,'#ede7d5',lo?7:10);
+  // Add distinct dark lenticels as thin, irregular marks on the pale trunks.
+  if(!lo)for(let k=0;k<12;k++){
+   const y=.41+k*.43+hash(k,i)*.20,progress=y/topY,angle=k*2.39+i;
+   const r=(i?.097:.152)*(1-progress)+.043*progress;
+   const x=side*.11+(topX-side*.11)*progress;
+   const z=.20*progress;
+   parts.push(gp(new THREE.BoxGeometry(.12,.030+(k%3)*.009,.011),
+    MX(x+Math.sin(angle)*(r+.001),y,z+Math.cos(angle)*(r+.001),1,1,1,0,angle,.12),
+    k%3?'#74685a':'#514c48',.10));
+  }
+  parts.push(trunk);
+  const count=lo?3:4;
+  for(let j=0;j<count;j++){
+   const a=j*2.399+i*.8,x=topX*.72+Math.cos(a)*(.91-j*.085),z=Math.sin(a)*(.74-j*.06);
+   const y=4.78+j*.61-i*.34;
+   if(!lo)parts.push(treeBranch([topX*.75,y-.88,.14],[x,y,z],.044,.013,'#9a8b73',5));
+   parts.push(canopy(true,x,y,z,1.01-j*.09,1.30-j*.11,.87-j*.06,
+    ['#759548','#9cab53','#698742'][j%3],70+i*10+j));
+  }
+ }
+ return merge(parts);
+}
+function willow(lo){
+ const parts=[treeBranch([0,0,0],[.07,3.95,.03],.55,.24,'#675542',lo?7:10),
+  canopy(lo,0,4.65,0,2.05,1.14,1.92,'#749552',81)];
+ const count=lo?7:12;
+ for(let i=0;i<count;i++){
+  const a=i/count*Math.PI*2,r=1.89+hash(i,83)*.72,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  const shoulder=4.39+.54*hash(i,82);
+  if(!lo)parts.push(treeBranch([.05,2.83,.02],[x*.87,shoulder,z*.87],.138,.037,'#756047'));
+  parts.push(canopy(true,x*.76,shoulder,z*.76,.90,.73,.80,'#75994e',84+i));
+  // Long, staggered hanging sprays leave gaps so the crown reads as branches.
+  parts.push(canopy(true,x,shoulder-1.18,z,.37,1.23+hash(i,87)*.68,.35,
+   i%2?'#7e9e52':'#608a48',106+i,Math.sin(a)*.20,-Math.cos(a)*.20));
+  if(!lo)parts.push(canopy(true,x*.88+.22*Math.sin(a),shoulder-1.14,z*.88-.22*Math.cos(a),.29,
+   .91+hash(i,89)*.45,.29,'#8da659',129+i));
+ }
+ return merge(parts);
+}
+function hedgerowBush(){
+ const parts=[canopy(true,0,.12,0,.70,.76,.68,'#61874b',159)];
+ for(let i=0;i<5;i++){
+  const a=i*2.399,r=.46+.12*hash(i,157);
+  parts.push(canopy(true,Math.cos(a)*r,-.07+.29*hash(i,158),Math.sin(a)*r,
+   .46,.43+.16*hash(i,159),.44,i%2?'#547b43':'#76954e',160+i));
+ }
+ return merge(parts);
+}
 const SPECIES=[oak,pine,birch,willow],TRK=[.45,.32,.2,.55],CAN=[2.8,1.9,1.5,2.8];
 
 /* instanced pools filled from the chunks around the bunny */
@@ -430,7 +511,7 @@ function weatheredRock(){
  geometry.computeBoundingSphere();
  return geometry;
 }
-const PL={bush:pool(BLOB,swayMat(.6,.2,false),2500,true,true),rock:pool(weatheredRock(),new THREE.MeshLambertMaterial({vertexColors:true}),900,true,true),rockAngular:pool(new THREE.IcosahedronGeometry(1,0),M('#ffffff'),900,true,true),log:pool(CYL,M('#5e4329'),200,true),stump:pool(new THREE.CylinderGeometry(.85,1,1,8),M('#5e4329'),300,true),
+const PL={bush:pool(hedgerowBush(),swayMat(.6,.2),2500,true,true),rock:pool(weatheredRock(),new THREE.MeshLambertMaterial({vertexColors:true}),900,true,true),rockAngular:pool(new THREE.IcosahedronGeometry(1,0),M('#ffffff'),900,true,true),log:pool(CYL,M('#5e4329'),200,true),stump:pool(new THREE.CylinderGeometry(.85,1,1,8),M('#5e4329'),300,true),
  shS:pool(CYL,M('#f1e6d2'),1500),shC:pool(new THREE.SphereGeometry(1,10,6,0,6.3,0,1.5),M('#ffffff'),1500,false,true),flS:pool(CYL,M('#5a8a2e'),7000),flB:pool(SPL,M('#ffffff'),7000,false,true)};
 {// fern: a fan of drooping fronds
  const L=[];for(let i=0;i<7;i++){const a=i/7*6.283;L.push(gp(new THREE.ConeGeometry(.09,.7,3),MX(Math.cos(a)*.3,.22,Math.sin(a)*.3,1,1,.2,Math.PI/2-.6,-a+Math.PI/2,0),['#3f7a2e','#4d8a36'][i%2],.25))}
@@ -803,7 +884,7 @@ function rebuild(pcx,pcz){
  for(const c of chunks.values())c.active=false;TP.forEach(t=>{t.near.n=t.far.n=0});for(const k in PL)PL[k].n=0;for(const k in FT)FT[k].pools.forEach(p=>p.n=0);
  for(let i=-CR;i<=CR;i++)for(let j=-CR;j<=CR;j++){const ch=getChunk(pcx+i,pcz+j),nearC=Math.max(Math.abs(i),Math.abs(j))<=1;ch.active=true;
   for(const[x,z,sp,s,ry,tn]of ch.trees){const p=nearC?TP[sp].near:TP[sp].far;padd(p,x,H(x,z)-.1,z,s,s,s,ry,0,0,tmpC.setRGB(tn,tn,tn*.95))}
-  for(const[x,z,s,ry]of ch.bush)padd(PL.bush,x,H(x,z)+.45*s,z,1.3*s,.85*s,1.3*s,ry,0,0,tmpC.setHSL(.27+(hash(x,z)-.5)*.06,.45,.2+hash(z,x)*.1));
+  for(const[x,z,s,ry]of ch.bush)padd(PL.bush,x,H(x,z)+.45*s,z,1.3*s,.85*s,1.3*s,ry,0,0,tmpC.setHSL(.24+(hash(x,z)-.5)*.035,.16,.73+hash(z,x)*.21));
   for(const[x,z,s,ry]of ch.rock){
    const shape=hash(x+17,z-23),shade=hash(x,z);
    const rocks=shape<.14?PL.rockAngular:PL.rock;
@@ -1767,7 +1848,8 @@ $('go').addEventListener('click',()=>{auInit();name=($('nm').value||'Nibbles').t
 
 /* ============ input ============ */
 const keys={};let jx=0,jy=0,joyId=null,lookId=null,lx=0,ly=0,digHeld=false,binkyReq=false;
-let view=3,camYaw=Math.PI,camPitch=.32,camDist=2.4;
+let view=3,camYaw=Math.PI,camPitch=.32,camDist=2.4,previewTime=0;
+const wideTitleView=matchMedia('(min-width:900px) and (min-height:560px)');
 addEventListener('keydown',e=>{if(e.target.id==='nm')return;if(e.code==='Escape'&&mode==='play'){openMainMenu();return}keys[e.code]=true;if(mode!=='play'||e.repeat)return;
  if(e.code==='Space'){binkyReq=true;e.preventDefault()}if(e.code==='KeyE')doAction();if(e.code==='KeyF')digHeld=true;if(e.code==='KeyV')toggleView();if(e.code==='KeyG')$('goals').classList.toggle('open');if(e.code==='KeyY')stretchBtn();if(e.code==='KeyM')sndBtn()});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyF')digHeld=false});
@@ -2215,7 +2297,15 @@ function hawkUpdate(dt,t,cover){
 /* ============ camera + hud ============ */
 const cpos=new THREE.Vector3(),look=new THREE.Vector3(),tv=new THREE.Vector3();let hudT=0,mmT=0;
 function cam(dt){
- if(mode==='menu'){camYaw+=dt*.25;const d=1.7*S+.6,hx=P.x,hy=P.y+.3*S,hz=P.z;camera.position.set(hx-Math.sin(camYaw)*d,hy+.45*S+.25,hz-Math.cos(camYaw)*d);camera.lookAt(hx,hy+.05,hz);return}
+ if(mode==='menu'&&!P.under){previewTime+=dt;
+  const wide=wideTitleView.matches;
+  const yaw=(zone.id==='garden'?Math.PI*.42:zone.id==='farm'?Math.PI:0)+Math.sin(previewTime*.19)*.48;
+  const d=wide?5.4:4.0,x=P.x-Math.sin(yaw)*d,z=P.z-Math.cos(yaw)*d;
+  const y=Math.max(P.y+(wide?2.05:1.65),gH(x,z)+.75);
+  camera.position.set(x,y,z);
+  const offset=wide?d*.25:0;
+  camera.lookAt(P.x+Math.cos(yaw)*offset,P.y-(wide?.14:1.30),P.z-Math.sin(yaw)*offset);
+  return}
  if(view===1){const ex=P.x+Math.sin(P.yaw)*.2*S,ez=P.z+Math.cos(P.yaw)*.2*S;camera.position.set(ex,P.under?P.y+.3*S:Math.max(P.y+.36*S,gH(ex,ez)+.12),ez);
   look.set(ex+Math.sin(camYaw)*Math.cos(camPitch),camera.position.y+Math.sin(camPitch),ez+Math.cos(camYaw)*Math.cos(camPitch));camera.lookAt(look);return}
  const hx=P.x,hy=P.y+.35*S,hz=P.z;
