@@ -512,30 +512,45 @@ function nearTree(species){
   }
  }
  if(species===3){
-  for(let i=0;i<11;i++){
-   const angle=i*Math.PI*2/11,r=2.41+hash(i,37)*.40;
-   const x=Math.cos(angle)*r,z=Math.sin(angle)*r,y=4.54+hash(i,39)*.50;
-   const mid=[x*.58,y-.12,z*.58],tip=[x,y,z];
-   limbs([.05,2.82+hash(i,2)*.85,0],mid,tip,.139);
-   for(let j=0;j<4;j++){
-    const bay=.57+j*.13,tx=x*bay,tz=z*bay,ty=y-.09+.18*Math.sin(j);
-    const start=[tx,ty,tz],bottom=[tx+Math.sin(angle)*.26,ty-2.1-hash(i,j+33)*1.15,tz-Math.cos(angle)*.26];
-    card(start,bottom,1.08,angle+j*1.37);
-    if(j!==0)card(start,[tx-.16,ty-1.85-hash(i,j+39)*1.01,tz+.16],.94,angle+j*1.37+1.49);
+  // Let the scaffold rise from a short trunk, arch outward, then fall at the tips.
+  for(let i=0;i<12;i++){
+   const angle=i*Math.PI*2/12+hash(i,36)*.15;
+   const spread=2.68+hash(i,37)*.49,x=Math.cos(angle)*spread,z=Math.sin(angle)*spread;
+   const arch=4.49+hash(i,39)*.47;
+   const origin=[.05,2.56+hash(i,2)*.56,0];
+   const elbow=[x*.47,arch-.20,z*.47];
+   const shoulder=[x*.76,arch,z*.76];
+   const tip=[x,arch-.52-hash(i,40)*.27,z];
+   wood.push(treeBranch(origin,elbow,.128,.082,bark,7));
+   wood.push(treeBranch(elbow,shoulder,.082,.040,bark,6));
+   wood.push(treeBranch(shoulder,tip,.040,.010,bark,5));
+   // Leaf sprays spread across the arch at alternating angles and mask the joins.
+   card([x*.25,arch-.42,z*.25],[x*.86,arch+.41,z*.86],2.13,angle+.56);
+   card([x*.41,arch-.23,z*.41],[x*1.00,arch+.13,z],1.97,angle+1.83);
+   card([x*.51,arch-.09,z*.51],[x*.96,arch-.44,z*.96],1.74,angle+.23);
+   for(let j=0;j<5;j++){
+    const f=.49+j*.124,k=hash(i,j+27),sag=Math.max(0,(f-.72)*2.11);
+    const tx=x*f,tz=z*f,ty=arch-sag-.13+.12*Math.sin(j*2+i);
+    const tangent=Math.sin(j*2.2+i)*.35;
+    const start=[tx+Math.sin(angle)*tangent,ty,tz-Math.cos(angle)*tangent];
+    const bottom=[start[0]+Math.cos(angle)*(.24+k*.21),ty-1.60-k*1.28,start[2]+Math.sin(angle)*(.24+k*.21)];
+    card(start,bottom,1.32,angle+j*.93);
+    card([start[0]-.12,ty-.09,start[2]+.12],[bottom[0]-.16,bottom[1]+.24,bottom[2]+.17],1.08,angle+j*.93+1.38);
    }
-   card(mid,[x*.81,y+.88,z*.85],1.69,i*.83);
   }
-  card([0,3.85,0],[.05,5.6,0],2.3,.36);
-  card([0,3.97,0],[.10,5.63,0],2.2,1.91);
+  for(let i=0;i<7;i++){
+   const angle=i*2.399,x=Math.cos(angle),z=Math.sin(angle);
+   card([x*.22,3.76,z*.22],[x*1.67,5.19+hash(i,57)*.34,z*1.67],2.13,angle+.42);
+  }
  }else if(species===1){
   for(let row=0;row<7;row++){
    const y=2.55+row*.89,reach=2.16-row*.275;
    for(let i=0;i<5;i++){
     const angle=i*2*Math.PI/5+row*.69,x=Math.cos(angle)*reach,z=Math.sin(angle)*reach;
-    const mid=[x*.43,y-.11,z*.43],end=[x,y+.24,z];
+    const mid=[x*.43,y-.12,z*.43],end=[x,y-.12+hash(i,row+32)*.26,z];
     limbs([lean*.58,y,0],mid,end,.064);
-    card([lean*.6,y+.05,0],[x*.74,y+.97,z*.74],1.34-row*.102,angle*.69);
-    card(mid,[x,y+.49,z],1.54-row*.125,angle+1.58);
+    card([lean*.6,y+.08,0],[x*.83,y+.56,z*.83],1.60-row*.110,angle*.69);
+    card(mid,[x,y+.26,z],1.78-row*.139,angle+1.58);
     card([x*.26,y-.08,z*.26],[x*.81,y+.93,z*.81],1.53-row*.112,angle+2.55);
    }
   }
@@ -553,14 +568,15 @@ function nearTree(species){
   for(let i=0;i<count;i++){
    const angle=i*2.399,r=(oak?1.22:.63)+hash(i,45)*(oak?1.34:.83);
    const x=Math.cos(angle)*r,z=Math.sin(angle)*r,y=(oak?4.62:4.53)+hash(i,46)*(oak?1.95:2.56);
-   const mid=[x*.48,y-.67,z*.48],end=[x*.87,y-.14,z*.87];
+   const mid=[x*.47,y-.51,z*.47],end=[x*.89,y-.36,z*.89];
    limbs([lean*.43,y-(oak?1.86:1.50),.04],mid,end,oak?.123:.066);
+   card([lean*.4,y-.83,.03],[x*.88,y+.56,z*.88],oak?2.28:1.52,angle+1.33);
    for(let j=0;j<4;j++){
     const ang=angle+(j-1.5)*.54,reach=(oak?.72:.49)+hash(i,j+50)*.34;
-    const tip=[x+Math.cos(ang)*reach,y+(j%2?.95:.42)+hash(i,j+54)*.46,z+Math.sin(ang)*reach];
+    const tip=[x+Math.cos(ang)*reach,y+(j%2?.67:.26)+hash(i,j+54)*.37,z+Math.sin(ang)*reach];
     const from=j===0?mid:end;
-    card(from,tip,oak?2.15:1.68,ang+.90*j);
-    card(from,[tip[0]*.87,tip[1]-.20,tip[2]*.83],oak?1.66:1.31,ang+.90*j+1.5);
+    card(from,tip,oak?2.43:1.91,ang+.90*j);
+    card(from,[tip[0]*.87,tip[1]-.20,tip[2]*.83],oak?1.92:1.52,ang+.90*j+1.5);
    }
   }
  }
