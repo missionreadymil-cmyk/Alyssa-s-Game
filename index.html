@@ -622,6 +622,82 @@ const LG={};function lg(r0,r1,len){const k=r0+'|'+r1+'|'+len;if(LG[k])return LG[
 function part(g,m,sx,sy,sz,x,y,z){const o=new THREE.Mesh(SPH,m);o.scale.set(sx,sy,sz);o.position.set(x,y,z);o.castShadow=true;g.add(o);return o}
 function limb(parent,x,y,z,segs){const J=[];let p=parent;segs.forEach(([m,len,r0,r1,fz],i)=>{const j=new THREE.Group();if(i)j.position.y=-segs[i-1][1];else j.position.set(x,y,z);p.add(j);
  const o=new THREE.Mesh(lg(r0,r1,len),m);if(fz)o.scale.z=fz;o.castShadow=true;j.add(o);J.push(j);p=j});return J}
+// One continuous surface follows the hip, knee, hock and long rear paw.
+const hindLengths=[.12,.13,.16];
+const hindRings=[
+ [.061,.061],[.078,.075],[.069,.059],[.053,.048],
+ [.044,.041],[.043,.040],[.037,.033],[.029,.028],
+ [.037,.026],[.041,.025],[.038,.023],[.029,.020],[.006,.006]
+];
+const hindSides=8;
+const hindIndices=[];
+for(let ring=0;ring<hindRings.length-1;ring++){
+ for(let side=0;side<hindSides;side++){
+  const a=ring*hindSides+side,b=ring*hindSides+(side+1)%hindSides;
+  hindIndices.push(a,b,a+hindSides,b,b+hindSides,a+hindSides);
+ }
+}
+for(let side=1;side<hindSides-1;side++){
+ const toe=(hindRings.length-1)*hindSides;
+ hindIndices.push(0,side+1,side,toe,toe+side,toe+side+1);
+}
+function makeHindLeg(parent,x,fur,paw){
+ const joints=hindLengths.map(()=>new THREE.Group());
+ joints[0].position.set(x,-.02,-.1);
+ joints[1].position.y=-hindLengths[0];
+ joints[2].position.y=-hindLengths[1];
+ const points=joints.map(()=>new THREE.Vector3());
+ points.push(new THREE.Vector3());
+ const geometry=new THREE.BufferGeometry();
+ geometry.setIndex(hindIndices);
+ geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(hindRings.length*hindSides*3),3).setUsage(THREE.DynamicDrawUsage));
+ if(fur!==paw){
+  geometry.addGroup(0,8*hindSides*6,0);
+  geometry.addGroup(8*hindSides*6,4*hindSides*6,1);
+  for(let side=0;side<hindSides-2;side++){
+   const end=12*hindSides*6+side*6;
+   geometry.addGroup(end,3,0);
+   geometry.addGroup(end+3,3,1);
+  }
+ }
+ const mesh=new THREE.Mesh(geometry,fur===paw?fur:[fur,paw]);
+ mesh.castShadow=true;
+ mesh.frustumCulled=false;
+ parent.add(mesh);
+ joints.skin={geometry,points,curve:new THREE.CatmullRomCurve3(points),hip:new THREE.Matrix4(),
+  knee:new THREE.Matrix4(),hock:new THREE.Matrix4(),center:new THREE.Vector3(),tangent:new THREE.Vector3(),
+  cross:new THREE.Vector3(),side:new THREE.Vector3()};
+ updateHindSkin(joints);
+ return joints;
+}
+function updateHindSkin(joints){
+ const {geometry,points,curve,hip,knee,hock,center,tangent,cross,side}=joints.skin;
+ joints.forEach(joint=>joint.updateMatrix());
+ hip.copy(joints[0].matrix);
+ knee.multiplyMatrices(hip,joints[1].matrix);
+ hock.multiplyMatrices(knee,joints[2].matrix);
+ points[0].setFromMatrixPosition(hip);
+ points[1].setFromMatrixPosition(knee);
+ points[2].setFromMatrixPosition(hock);
+ points[3].set(0,-hindLengths[2],0).applyMatrix4(hock);
+ const positions=geometry.attributes.position;
+ for(let ring=0;ring<hindRings.length;ring++){
+  const u=ring/(hindRings.length-1);
+  curve.getPoint(u,center);
+  curve.getTangent(u,tangent);
+  cross.set(1,0,0);
+  side.crossVectors(tangent,cross).normalize();
+  cross.crossVectors(side,tangent).normalize();
+  const [width,depth]=hindRings[ring];
+  for(let j=0;j<hindSides;j++){
+   const angle=j*Math.PI*2/hindSides,dx=width*Math.cos(angle),dy=depth*Math.sin(angle);
+   positions.setXYZ(ring*hindSides+j,center.x+cross.x*dx+side.x*dy,
+    center.y+cross.y*dx+side.y*dy,center.z+cross.z*dx+side.z*dy);
+  }
+ }
+ positions.needsUpdate=true;
+ geometry.computeVertexNormals();
+}
 function makeRabbit(b){
  const root=new THREE.Group();root.rotation.order='YXZ';const g=new THREE.Group();g.position.y=.2;root.add(g);const c=new THREE.Group();c.position.y=-.2;g.add(c);
  const rg=new THREE.Group();rg.position.set(0,.21,-.02);c.add(rg);
@@ -647,8 +723,7 @@ function makeRabbit(b){
  if(b.lop)part(head,fur,.07,.04,.07,0,.115,-.015);
  if(b.mane){for(let i=0;i<11;i++){const a=i/11*Math.PI*2;part(head,i%2?lt:fur,.055,.055,.05,Math.cos(a)*.13,Math.sin(a)*.11+.02,-.04)}part(head,lt,.06,.05,.06,0,.13,0)}
  const foot=b.dutch?lt:fur,L={};
- const hind=x=>{const J=limb(rg,x,-.02,-.1,[[fur,.12,.058,.04],[fur,.13,.03,.022],[foot,.16,.03,.026,.62]]);const t=part(J[2],foot,.032,.025,.04,0,-.165,0);return J};
- L.hl=hind(-.11);L.hr=hind(.11);
+ L.hl=makeHindLeg(rg,-.11,fur,foot);L.hr=makeHindLeg(rg,.11,fur,foot);
  L.fl=limb(c,-.065,.2,.13,[[fur,.1,.034,.026],[lt,.1,.024,.019],[lt,.045,.021,.023,.7]]);
  L.fr=limb(c,.065,.2,.13,[[fur,.1,.034,.026],[lt,.1,.024,.019],[lt,.045,.021,.023,.7]]);
  root.scale.setScalar(b.size);scene.add(root);
@@ -670,11 +745,35 @@ const HIND=P0([1.3,1.5,1.95],[-.08,.02,-1.45],-.03,-.06,{ec:.4,rb:.1,sx:-.03});
 const LOAF=P0([-1.0,.85,-1.57],[.5,1.6,1.5],.02,-.05,{ec:1,ea:.5,rb:-.1});
 const FLOP=P0([.15,.65,1.1],[-.7,-.55,-1.3],0,-.04,{ec:1,ea:.6});
 const HOPK=[[0,PUSH],[.35,FLY],[.7,REACH],[1,LAND]];
+const HIND_HOP=[[0,[.18,.79,1.08]],[.20,[.72,1.11,1.53]],[.43,[.17,.78,1.12]],[.67,[-1.57,.85,.03]],[.86,[-1.36,.46,-1.69]],[1,[-1.15,.53,-1.57]]];
 function hopKey(a){a=Math.max(0,Math.min(1,a));for(let i=1;i<HOPK.length;i++)if(a<=HOPK[i][0]){const t=(a-HOPK[i-1][0])/(HOPK[i][0]-HOPK[i-1][0]);return lerpP(HOPK[i-1][1],HOPK[i][1],t*t*(3-2*t))}return lerpP(LAND,LAND,0)}
-function hopPose(a,run){const q=hopKey(a);q.fr=hopKey(a-.09).fr;if(run){q.tl=1;q.rb*=1.3}return q}
+function hindHop(phase){
+ for(let i=1;i<HIND_HOP.length;i++){
+  const [end,to]=HIND_HOP[i];
+  if(phase<=end){
+   const [start,from]=HIND_HOP[i-1];
+   const weight=ss(start,end,phase);
+   return from.map((angle,j)=>angle+(to[j]-angle)*weight);
+  }
+ }
+ return HIND_HOP[HIND_HOP.length-1][1].slice();
+}
+function hopPose(a,run){
+ const q=hopKey(a);
+ q.fr=hopKey(a-.09).fr;
+ q.hl=hindHop(a);
+ q.hr=hindHop(a-(run?.045:0));
+ if(run){q.tl=1;q.rb*=1.3}
+ return q;
+}
 function walkPose(w){const q=lerpP(SIT,SIT,0),T=6.2832;
  for(const[k,o]of[['fl',0],['fr',.5]]){const ph=(w+o)*T,s=Math.sin(ph),l=Math.max(0,Math.cos(ph)),a1=-.12-.38*s;q[k]=[a1,a1+.12+l*.9,-1.45+l*.8]}
- const hs=Math.sin(w*T),hl=Math.max(0,Math.cos(w*T)),h1=-.95-.28*hs;q.hl=[h1,.75+.2*hl,-1.57+hl*.5];q.hr=q.hl.slice();q.y=.012+.012*hl;q.p=.08;q.rb=-.04-.05*hl;q.sx=.012*hs;return q}
+ const hs=Math.sin(w*T),hl=Math.max(0,Math.cos(w*T));
+ for(const [key,offset] of [['hl',.15],['hr',.30]]){
+  const phase=(w+offset)*T,swing=Math.sin(phase),lift=Math.max(0,Math.cos(phase));
+  q[key]=[-.95-.36*swing,.60+.28*lift,-1.57+lift*.78];
+ }
+ q.y=.012+.012*hl;q.p=.08;q.rb=-.04-.05*hl;q.sx=.012*hs;return q}
 function digPose(t){const q=lerpP(SIT,SIT,0),s=Math.sin(t*22),k=Math.max(0,Math.sin(t*5));q.fl=[-.65+s*.45,-.5+s*.3,-1.2];q.fr=[-.65-s*.45,-.5-s*.3,-1.2];
  q.hl=[-.6+k*.9,.6+k*.6,-1.4+k*2.4];q.hr=q.hl.slice();q.p=.28;q.y=-.01;q.hd=.35;q.rb=.1*k;return q}
 const bump=(u,a,b)=>u<a||u>b?0:Math.sin((u-a)/(b-a)*Math.PI);
@@ -698,6 +797,7 @@ function applyPose(r,q,t,dt,wy){
  r.g.rotation.x=q.p;r.g.position.y=.2+q.y;r.rg.rotation.x=q.rb;r.rg.position.z=-.02+q.sx;r.tail.position.y=.05+.04*q.tl;r.tail.position.z=-.28+.02*q.tl;
  const set=(J,a,off)=>{J[0].rotation.x=a[0]-off;J[1].rotation.x=a[1]-a[0];J[2].rotation.x=a[2]-a[1]};
  set(r.L.hl,q.hl,q.p+q.rb);set(r.L.hr,q.hr,q.p+q.rb);set(r.L.fl,q.fl,q.p);set(r.L.fr,q.fr,q.p);r.L.hl[0].rotation.z=-q.sp;r.L.hr[0].rotation.z=q.sp;
+ updateHindSkin(r.L.hl);updateHindSkin(r.L.hr);
  const yw=q.yw;r.head.rotation.x=-q.p*.75+q.hd-.5*yw;
  const ec=Math.max(q.ec,yw*.85,r.blink>0?1:0);r.eyes.forEach(e=>e.scale.y=.03*(1-.9*ec));
  r.mouth.scale.set(.03*yw+.0001,.034*yw+.0001,.012);r.tongue.scale.set(.018*yw+.0001,.01*yw+.0001,.01);r.teeth.visible=yw>.15;r.jaw.position.y=-.035-.035*yw;
@@ -1324,24 +1424,27 @@ const zenithNight=new THREE.Color('#080e26');
 const zenithDay=new THREE.Color('#4f98cb');
 const starG=new THREE.BufferGeometry(),sp=[];for(let i=0;i<500;i++){const a=R(0,6.28),e=R(.08,1.5);sp.push(Math.cos(a)*Math.cos(e)*300,Math.sin(e)*300,Math.sin(a)*Math.cos(e)*300)}
 starG.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));const stars=new THREE.Points(starG,new THREE.PointsMaterial({color:'#ffffff',size:1.4,sizeAttenuation:false,transparent:true,opacity:0,fog:false}));scene.add(stars);
-const ffG=new THREE.BufferGeometry(),ffB=[];for(let i=0;i<140;i++)ffB.push([R(-25,25),R(.4,2),R(-25,25),R(0,6)]);
+const ffG=new THREE.BufferGeometry(),ffB=[];
+for(let i=0;i<140;i++){
+ ffB.push({x:R(-25,25),z:R(-25,25),height:R(.34,1.78),phase:R(0,Math.PI*2),floor:null});
+}
 ffG.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(ffB.length*3),3));
 ffG.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(ffB.length*3),3));
 const fireflyMaterial=new THREE.PointsMaterial({
- size:13,sizeAttenuation:false,vertexColors:true,transparent:true,opacity:0,
+ size:19,sizeAttenuation:false,vertexColors:true,transparent:true,opacity:0,
  blending:THREE.AdditiveBlending,depthWrite:false,fog:false
 });
 fireflyMaterial.onBeforeCompile=shader=>{
  shader.vertexShader=shader.vertexShader.replace('gl_PointSize = size;',`
   // Keep nearby glows soft and distant fireflies small.
-  gl_PointSize = size * mix(1.25, 0.42, smoothstep(2.0, 24.0, -mvPosition.z));
+  gl_PointSize = size * mix(1.25, 0.34, smoothstep(2.0, 27.0, -mvPosition.z));
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   float radius = length(gl_PointCoord * 2.0 - 1.0);
   if (radius >= 1.0) discard;
-  float core = 1.0 - smoothstep(0.08, 0.30, radius);
-  float halo = (1.0 - smoothstep(0.10, 1.0, radius)) * 0.34;
+  float core = 1.0 - smoothstep(0.06, 0.27, radius);
+  float halo = (1.0 - smoothstep(0.10, 1.0, radius)) * 0.29;
   vec3 glow = mix(vec3(0.86, 0.78, 0.22), vec3(1.0, 0.98, 0.76), core);
   diffuseColor.a *= diffuseColor.r * (core * 0.66 + halo);
   diffuseColor.rgb = glow;
@@ -1351,6 +1454,34 @@ const ffly=new THREE.Points(ffG,fireflyMaterial);
 ffly.frustumCulled=false;
 scene.add(ffly);
 
+let fireflyOrigin=null;
+function updateFireflies(t){
+ if(ffly.material.opacity<=0)return;
+ if(!fireflyOrigin){
+  fireflyOrigin={x:P.x,z:P.z};
+  for(const fly of ffB){fly.x+=fireflyOrigin.x;fly.z+=fireflyOrigin.z}
+ }
+ const positions=ffG.attributes.position,colors=ffG.attributes.color;
+ for(let i=0;i<ffB.length;i++){
+  const fly=ffB[i],phase=fly.phase;
+  const dx=fly.x-P.x,dz=fly.z-P.z;
+  if(Math.abs(dx)>27||Math.abs(dz)>27){
+   fly.x-=54*Math.round(dx/54);fly.z-=54*Math.round(dz/54);
+   fly.floor=null;
+  }
+  if(fly.floor===null)fly.floor=Hm(fly.x,fly.z);
+  const x=fly.x+Math.sin(t*.6+phase)*.92+Math.sin(t*1.55+phase)*.18;
+  const y=fly.floor+fly.height+Math.sin(t*1.1+phase*2)*.30;
+  const z=fly.z+Math.cos(t*.47+phase)*.76+Math.sin(t*.83+phase)*.21;
+  positions.setXYZ(i,x,y,z);
+  const cycle=(t/(2.65+phase*.43)+phase)%1;
+  const flash=ss(.05,.14,cycle)*(1-ss(.20,.35,cycle));
+  const pulse=.025+.975*flash;
+  colors.setXYZ(i,pulse,pulse,pulse);
+ }
+ positions.needsUpdate=true;
+ colors.needsUpdate=true;
+}
 const butterflyWing=new THREE.Shape();
 butterflyWing.moveTo(0,0);
 butterflyWing.bezierCurveTo(.025,.041,.092,.056,.103,.03);
@@ -1495,7 +1626,7 @@ function update(dt,t){
  npcUpdate(dt,t,gait,moving);critUpdate(dt,t);skyCritters(dt,t);predUpdate(dt,t,cover);carUpdate(dt);hawkUpdate(dt,t,cover);
  for(const p of parts){if(p.life<=0)continue;p.life-=dt;p.v[1]-=p.g*dt;p.m.position.x+=p.v[0]*dt*.6;p.m.position.y+=p.v[1]*dt*.6;p.m.position.z+=p.v[2]*dt*.6;if(p.life<=0)p.m.visible=false}
  const flyOK=dl>.4&&W.rain<.3&&!P.under;for(const f of flies){f.g.visible=flyOK;if(!flyOK)continue;f.a+=dt*f.b;if(Math.hypot(P.x+f.ox-f.g.position.x,P.z+f.oz-f.g.position.z)>40){f.ox=R(-20,20);f.oz=R(-20,20)}const x=P.x+f.ox+Math.sin(f.a)*3,z=P.z+f.oz+Math.cos(f.a*1.3)*3;f.g.position.set(x,gH(x,z)+.6+Math.sin(t*2+f.a)*.25,z);f.g.rotation.y=f.a*1.3;f.ws.forEach((w,i)=>w.rotation.z=(i?-1:1)*Math.sin(t*18+f.a)*.9)}
- if(ffly.material.opacity>0){const a=ffG.attributes.position,colors=ffG.attributes.color;ffB.forEach((b,i)=>{a.setXYZ(i,P.x+b[0]+Math.sin(t*.5+b[3])*1.2,P.y+b[1]+Math.sin(t*.8+b[3]*2)*.4,P.z+b[2]+Math.cos(t*.4+b[3])*1.2);const phase=t*(1.1+.6*Math.sin(b[3]*3))+b[3];const pulse=.06+.94*ss(.32,.92,.5+.5*Math.sin(phase));colors.setXYZ(i,pulse,pulse,pulse)});a.needsUpdate=colors.needsUpdate=true}
+ updateFireflies(t);
  if(mode==='play')weather(dt);sky(mode==='play'?dt:0);auTick(dt);
 }
 function faint(){if(P.under){P.hp=60}else{const b=burrows[burrows.length-1];if(b){const f=dirV(b.yaw,0);P.x=b.E.x-f.x*.6*S;P.z=b.E.z-f.z*.6*S}else{const z=ZONES[0];P.x=z.x;P.z=z.z}updateChunks(true);P.y=gH(P.x,P.z);P.hp=60}
