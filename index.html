@@ -399,21 +399,82 @@ function treeBranch(a,b,r0,r1,color,sides=7){
 function canopy(lo,x,y,z,w,h,d,color,seed,rx=0,rz=0){
  return gp(leafShell(lo),MX(x,y,z,w,h,d,rx,0,rz),color,.29,seed);
 }
+// Colored, two-sided leaf silhouettes share the canopy's instancing and wind.
+const treeLeafOutlines={
+ oak:[[0,0],[.19,-.67],[.36,-.49],[.49,-.90],[.66,-.64],[.82,-.70],[1,0],
+      [.82,.70],[.66,.64],[.49,.90],[.36,.49],[.19,.67]],
+ birch:[[0,0],[.22,-.49],[.33,-.82],[.43,-.68],[.51,-.92],[.69,-.58],[1,0],
+        [.69,.58],[.51,.92],[.43,.68],[.33,.82],[.22,.49]],
+ willow:[[0,0],[.24,-.67],[.52,-.95],[.79,-.63],[1,0],[.79,.63],[.52,.95],[.24,.67]],
+ pine:[[0,0],[.23,-.54],[.53,-.51],[1,0],[.53,.51],[.23,.54]]
+};
+function leafDetail(kind){
+ const points=[],colors=[],normals=[];
+ const outline=treeLeafOutlines[kind];
+ const palettes={
+  oak:['#93aa58','#6d943e','#78964a','#547b3a'],
+  birch:['#b1bb65','#84a24d','#9caf58','#739349'],
+  willow:['#a4b768','#86a65a','#6d9251','#95aa63'],
+  pine:['#74916a','#597b5c','#456a52','#628669']
+ };
+ const choices=palettes[kind].map(value=>new THREE.Color(value));
+ function fan(x,y,z,w,h,d,seed,count){
+  for(let i=0;i<count;i++){
+   const phi=i*2.399+seed*.73,vertical=1-(i+.65)/count*1.75;
+   const radial=Math.sqrt(1-vertical*vertical),nx=Math.cos(phi)*radial,nz=Math.sin(phi)*radial;
+   const root=new THREE.Vector3(x+nx*w*.94,y+vertical*h*.94,z+nz*d*.94);
+   const direction=new THREE.Vector3(nx,kind==='willow'?-.95:vertical*.48-.20,nz).normalize();
+   const side=new THREE.Vector3(-Math.sin(phi),.32*(hash(i,seed)-.5),Math.cos(phi)).normalize();
+   const normal=new THREE.Vector3().crossVectors(direction,side).normalize();
+   const scale=.79+hash(i,seed+9)*.53;
+   const len=(kind==='willow'?.61:kind==='pine'?.47:.48)*scale;
+   const width=(kind==='willow'?.085:kind==='pine'?.059:.17)*scale;
+   const center=root.clone().addScaledVector(direction,len*.48).addScaledVector(normal,width*.24);
+   const rim=outline.map(([u,v])=>root.clone().addScaledVector(direction,u*len).addScaledVector(side,v*width));
+   const color=choices[(i+seed)%choices.length],base=1.04+hash(i,seed+4)*.17;
+   for(let j=0;j<rim.length;j++){
+    const k=(j+1)%rim.length,p=rim[j],q=rim[k];
+    const shade=outline[j][1]>0?.90:1.02;
+    for(const [vertices,sign] of [[[center,p,q],1],[[center,q,p],-1]]){
+     for(let v=0;v<3;v++){
+      const vertex=vertices[v],light=v?shade:base;
+      points.push(vertex.x,vertex.y,vertex.z);
+      normals.push(normal.x*sign,normal.y*sign,normal.z*sign);
+      colors.push(color.r*light,color.g*light,color.b*light);
+     }
+    }
+   }
+  }
+ }
+ function geometry(){
+  const result=new THREE.BufferGeometry();
+  result.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  result.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  result.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  return result;
+ }
+ return {fan,geometry};
+}
 function oak(lo){
  const parts=[treeBranch([0,0,0],[-.12,4.56,.10],.47,.24,'#6b5540',lo?7:10),
   canopy(lo,0,5.35,0,2.30,1.75,2.05,LEAF[1],19)];
+ const leaves=lo?null:leafDetail('oak');
+ if(leaves)leaves.fan(0,5.35,0,2.30,1.75,2.05,19,13);
  const count=lo?4:7;
  for(let i=0;i<count;i++){
   const angle=i*2.399,r=1.56+.59*hash(i,41),x=Math.cos(angle)*r,z=Math.sin(angle)*r;
   const lift=4.73+hash(i,42)*1.45;
   if(!lo)parts.push(treeBranch([-.05,2.9+(i%3)*.34,.04],[x*.93,lift-.18,z*.93],.134,.036,'#6f5941'));
   parts.push(canopy(true,x,lift,z,1.16+.53*hash(i,43),.88+.41*hash(i,44),1.35,LEAF[i%4],23+i));
+  if(leaves)leaves.fan(x,lift,z,1.32,1.03,1.35,23+i,8);
   if(!lo)parts.push(canopy(true,x*.86,lift+.76,z*.80,.82,.72,1.0,LEAF[(i+1)%4],31+i));
  }
+ if(leaves)parts.push(leaves.geometry());
  return merge(parts);
 }
 function pine(lo){
  const parts=[treeBranch([0,0,0],[.16,8.92,-.09],.33,.049,'#655044',lo?6:9)];
+ const leaves=lo?null:leafDetail('pine');
  const levels=lo?4:6,palette=['#375845','#486c52','#527558','#3b6651'];
  const top=new THREE.ConeGeometry(.79,2.98,lo?8:11,3);
  parts.push(gp(top,MX(.11,8.03,-.05,1,1,.91,0,0,-.035),palette[2],.17));
@@ -424,14 +485,16 @@ function pine(lo){
    const x=Math.cos(a)*reach,z=Math.sin(a)*reach;
    const tipY=y+.18+(hash(id,52)-.5)*.72;
    if(!lo&&level<3)parts.push(treeBranch([0,y+.11,0],[x,tipY,z],.075*(1-k*.5),.015,'#6b5641',5));
+   if(leaves)leaves.fan(x*.91,tipY+.28,z*.91,.22,.23,.22,id+46,2);
    const fan=new THREE.ConeGeometry(1,2,lo?5:7,2);
    parts.push(gp(fan,MX(x*.63,tipY+.14,z*.63,reach*.56,.69+k*.22,reach*.48,.29*Math.sin(a),a,-.29*Math.cos(a)),palette[(level+j)%4],.22));
   }
  }
+ if(leaves)parts.push(leaves.geometry());
  return merge(parts);
 }
 function birch(lo){
- const parts=[],stems=lo?1:2;
+ const parts=[],stems=lo?1:2,leaves=lo?null:leafDetail('birch');
  for(let i=0;i<stems;i++){
   const side=i?-1:1,topX=i?-.85:.51,topY=i?6.23:7.05;
   const trunk=treeBranch([side*.11,0,0],[topX,topY,.20],i?.097:.152,.043,'#ede7d5',lo?7:10);
@@ -451,16 +514,18 @@ function birch(lo){
    const a=j*2.399+i*.8,x=topX*.72+Math.cos(a)*(.91-j*.085),z=Math.sin(a)*(.74-j*.06);
    const y=4.78+j*.61-i*.34;
    if(!lo)parts.push(treeBranch([topX*.75,y-.88,.14],[x,y,z],.044,.013,'#9a8b73',5));
+   if(leaves)leaves.fan(x,y,z,1.01-j*.09,1.30-j*.11,.87-j*.06,70+i*10+j,7);
    parts.push(canopy(true,x,y,z,1.01-j*.09,1.30-j*.11,.87-j*.06,
     ['#759548','#9cab53','#698742'][j%3],70+i*10+j));
   }
  }
+ if(leaves)parts.push(leaves.geometry());
  return merge(parts);
 }
 function willow(lo){
  const parts=[treeBranch([0,0,0],[.07,3.95,.03],.55,.24,'#675542',lo?7:10),
   canopy(lo,0,4.65,0,2.05,1.14,1.92,'#749552',81)];
- const count=lo?7:12;
+ const count=lo?7:12,leaves=lo?null:leafDetail('willow');
  for(let i=0;i<count;i++){
   const a=i/count*Math.PI*2,r=1.89+hash(i,83)*.72,x=Math.cos(a)*r,z=Math.sin(a)*r;
   const shoulder=4.39+.54*hash(i,82);
@@ -469,9 +534,11 @@ function willow(lo){
   // Long, staggered hanging sprays leave gaps so the crown reads as branches.
   parts.push(canopy(true,x,shoulder-1.18,z,.37,1.23+hash(i,87)*.68,.35,
    i%2?'#7e9e52':'#608a48',106+i,Math.sin(a)*.20,-Math.cos(a)*.20));
+  if(leaves)leaves.fan(x,shoulder-1.18,z,.37,1.23+hash(i,87)*.68,.35,106+i,6);
   if(!lo)parts.push(canopy(true,x*.88+.22*Math.sin(a),shoulder-1.14,z*.88-.22*Math.cos(a),.29,
    .91+hash(i,89)*.45,.29,'#8da659',129+i));
  }
+ if(leaves)parts.push(leaves.geometry());
  return merge(parts);
 }
 function hedgerowBush(){
