@@ -1002,11 +1002,137 @@ const FACTS={
 const CNAME={deer:'deer',squirrel:'squirrel',chipmunk:'chipmunk',robin:'robin',duck:'duck',frog:'frog',turtle:'turtle',possum:'opossum',cow:'cow',sheep:'sheep',horse:'horse',chicken:'chicken'};
 function cgrp(){const g=new THREE.Group();g.rotation.order='YXZ';scene.add(g);return g}
 const BLK=()=>M('#141210');
+// Cross-sections from rump to chest give the deer a waist, brisket and arched back.
+const deerBodyGeo=(()=>{
+ const sections=[[-.66,.026,.025,.025],[-.56,.158,.205,.02],[-.39,.195,.245,.03],
+  [-.15,.169,.207,.052],[.08,.183,.235,.035],[.35,.184,.266,.042],[.51,.143,.23,.038],[.62,.025,.075,.045]];
+ const vertices=[],indices=[],colors=[],sides=16;
+ const coat=new THREE.Color('#a06b43'),back=new THREE.Color('#76503a'),belly=new THREE.Color('#e5ccb0'),color=new THREE.Color();
+ sections.forEach(([z,w,h,y],ring)=>{
+  for(let j=0;j<sides;j++){
+   const angle=j/sides*Math.PI*2,up=Math.sin(angle);
+   vertices.push(w*Math.cos(angle),y+h*up,z);
+   color.copy(coat).lerp(back,Math.max(0,up)*.68).lerp(belly,ss(.43,1,-up)*.93);
+   colors.push(color.r,color.g,color.b);
+   if(ring<sections.length-1){
+    const a=ring*sides+j,b=ring*sides+(j+1)%sides;
+    indices.push(a,b,a+sides,b,b+sides,a+sides);
+   }
+  }
+ });
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+ geometry.setIndex(indices);
+ geometry.computeVertexNormals();
+ return geometry;
+})();
+const deerCoat=new THREE.MeshLambertMaterial({vertexColors:true});
+function deerAntler(parent,points,startRadius,endRadius){
+ const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+ const steps=10,sides=6;
+ const geometry=new THREE.TubeGeometry(path,steps,startRadius,sides,false);
+ const p=geometry.attributes.position,center=new THREE.Vector3();
+ for(let i=0;i<=steps;i++){
+  const t=i/steps,scale=1+(endRadius/startRadius-1)*t;
+  path.getPointAt(t,center);
+  for(let j=0;j<=sides;j++){
+   const k=i*(sides+1)+j;
+   p.setXYZ(k,center.x+(p.getX(k)-center.x)*scale,center.y+(p.getY(k)-center.y)*scale,
+    center.z+(p.getZ(k)-center.z)*scale);
+  }
+ }
+ geometry.computeVertexNormals();
+ const mesh=new THREE.Mesh(geometry,M('#c8b28c'));
+ mesh.castShadow=true;
+ parent.add(mesh);
+}
+const deerUpper=.365,deerLower=.405,deerHipHeight=.80;
+function makeDeer(){
+ const root=cgrp(),b=new THREE.Group(),neck=new THREE.Group(),head=new THREE.Group(),tail=new THREE.Group();
+ b.position.y=.94;
+ root.add(b);
+ const C=M('#a06b43'),dark=M('#6f4a34'),cream=M('#eee0c8'),hoof=M('#342c27'),eye=M('#211a17');
+ const torso=new THREE.Mesh(deerBodyGeo,deerCoat);
+ torso.castShadow=true;
+ b.add(torso);
+ neck.position.set(0,.026,.435);
+ b.add(neck);
+ const throat=part(neck,cream,.084,.22,.083,0,.187,.141);
+ throat.rotation.x=.42;
+ const neckFur=part(neck,C,.117,.255,.124,0,.173,.065);
+ neckFur.rotation.x=.44;
+ head.position.set(0,.346,.196);
+ neck.add(head);
+ part(head,C,.116,.132,.179,0,.025,.020);
+ const bridge=part(head,C,.081,.090,.139,0,-.016,.126);
+ bridge.rotation.x=.31;
+ part(head,cream,.072,.048,.096,0,-.056,.143);
+ part(head,cream,.058,.045,.061,0,-.042,.216);
+ part(head,eye,.060,.036,.029,0,-.026,.257);
+ const buck=rnd()<.45;
+ for(const side of [-1,1]){
+  part(head,cream,.042,.045,.054,side*.085,.051,.102);
+  part(head,eye,.021,.026,.029,side*.107,.054,.105);
+  part(head,cream,.005,.006,.006,side*.122,.066,.120);
+  const ear=new THREE.Group();
+  ear.position.set(side*.079,.099,-.051);
+  ear.rotation.z=-side*1.01;
+  ear.rotation.x=-.24;
+  head.add(ear);
+  part(ear,dark,.056,.125,.027,0,.094,0);
+  part(ear,cream,.038,.096,.012,0,.100,.019);
+  if(buck){
+   const beam=[[.064,.122,-.048],[.104,.23,-.096],[.210,.322,-.083],[.257,.353,.007],[.247,.375,.130]];
+   const tines=[[[.106,.23,-.096],[.103,.326,-.035],[.111,.372,.016]],
+    [[.203,.315,-.085],[.193,.441,-.083],[.185,.495,-.037]],
+    [[.250,.351,-.015],[.251,.449,-.001],[.243,.480,.038]],
+    [[.255,.360,.065],[.267,.407,.084],[.260,.445,.108]]];
+   deerAntler(head,beam.map(([x,y,z])=>[x*side,y,z]),.019,.004);
+   for(const tine of tines)deerAntler(head,tine.map(([x,y,z])=>[x*side,y,z]),.011,.0022);
+  }
+ }
+ const legs=[];
+ for(const front of [true,false])for(const side of [-1,1]){
+  const x=side*(front?.122:.133),z=front?.381:-.410;
+  const J=limb(b,x,-.14,z,[[C,deerUpper,front?.066:.087,.025],[dark,deerLower,.031,.014],[hoof,.060,.021,.026]]);
+  part(J[0],C,front?.077:.098,front?.156:.178,.094,0,-.055,front?-.013:.028);
+  part(J[1],dark,.036,.042,.035,0,-.01,0);
+  for(const toe of [-1,1])part(J[2],hoof,.019,.039,.049,toe*.016,-.032,.015);
+  legs.push(J);
+ }
+ part(b,cream,.102,.132,.028,0,-.015,-.598);
+ tail.position.set(0,.094,-.595);
+ b.add(tail);
+ part(tail,dark,.051,.045,.127,0,0,-.092);
+ part(tail,cream,.058,.030,.124,0,-.021,-.095);
+ return {root,b,head,neck,legs,tail};
+}
+function animateDeer(q,phase,gait,t,state){
+ const fast=gait===2,bob=gait?Math.sin(phase*2)*(fast?.038:.017):0;
+ q.b.position.y=.94+bob;
+ q.b.rotation.x=gait?Math.sin(phase)*(fast?.045:.016):0;
+ q.legs.forEach((J,i)=>{
+  const front=i<2,offset=fast?[0,.65,Math.PI,Math.PI+.65][i]:[0,Math.PI,Math.PI,0][i];
+  const stride=phase+offset,reach=gait?Math.sin(stride)*(fast?.27:.19):0;
+  const lift=gait?Math.max(0,Math.cos(stride))*(fast?.19:.115):0;
+  const down=deerHipHeight+bob-.057-lift;
+  const distance=Math.min(deerUpper+deerLower-.001,Math.hypot(down,reach));
+  const bend=(front?1:-1)*Math.acos((distance*distance-deerUpper*deerUpper-deerLower*deerLower)/(2*deerUpper*deerLower));
+  const hip=Math.atan2(-reach,down)-Math.atan2(deerLower*Math.sin(bend),deerUpper+deerLower*Math.cos(bend));
+  J[0].rotation.x=hip;
+  J[1].rotation.x=bend;
+  J[2].rotation.x=-hip-bend-q.b.rotation.x+lift*.85;
+ });
+ const grazing=!gait&&state!=='alert';
+ q.neck.rotation.x=grazing?1.26+Math.sin(t*1.5)*.07:state==='alert'?-.17:fast?.17:.02;
+ q.head.rotation.x=grazing?.20:state==='alert'?-.08:-.07;
+ q.head.rotation.y=grazing?Math.sin(t*.62)*.17:0;
+ q.tail.rotation.x=state==='flee'?1.35:.20+Math.sin(t*1.5)*.10;
+ q.tail.rotation.y=Math.sin(t*2)*.12;
+}
 const CMAKE={
- deer(){const m=makeQuad({c:'#9a6a42',belly:'#efe2cc',leg:'#8a5c38',ear:'point',earC:'#8a5c38',w:.19,bh:.26,len:.58,h:.85,hr:.13,snout:.17,tl:.14});part(m.tail,M('#f6f2ea'),.07,.09,.04,0,.03,-.05);
-  if(rnd()<.45)for(const s of[-1,1]){const a=new THREE.Group();a.position.set(s*.06,.12,-.02);a.rotation.z=-s*.35;m.head.add(a);const b=new THREE.Mesh(CYL,M('#d8c8a8'));b.scale.set(.012,.28,.012);b.position.y=.14;a.add(b);
-   for(let k=0;k<2;k++){const t=new THREE.Mesh(CYL,M('#d8c8a8'));t.scale.set(.009,.12,.009);t.position.set(0,.12+k*.09,.03);t.rotation.x=.7;a.add(t)}}
-  return{g:m.root,q:m,big:1}},
+ deer(){const m=makeDeer();return{g:m.root,q:m,big:1}},
  cow(){const m=makeQuad({c:'#f2efe8',belly:'#f2efe8',leg:'#f2efe8',ear:'flop',earC:'#2a2522',w:.36,bh:.42,len:.95,h:.85,hr:.22,snout:.16,snoutC:'#e8b4a8',tl:.6});
   for(let i=0;i<5;i++)part(m.b,M('#2a2522'),R(.15,.25),R(.15,.25),R(.2,.3),(rnd()<.5?-1:1)*.25,R(-.05,.25),R(-.6,.6));return{g:m.root,q:m,big:1}},
  horse(){const c=rnd()<.5?'#7a4a2a':'#3a2a22';const m=makeQuad({c,belly:c,leg:'#4a3020',ear:'point',w:.28,bh:.36,len:.9,h:1.15,hr:.18,snout:.32,tl:.7});
@@ -1106,7 +1232,7 @@ function critUpdate(dt,t){
   if(c.hopH&&moved&&c.st!=='fly')y+=Math.abs(Math.sin(c.ph))*c.hopH*(c.type==='frog'?1:sp>3?1.4:1);
   c.g.position.set(c.x,y,c.z);
   if(c.st==='climb')c.g.rotation.set(-1.5,c.yaw,0);else c.g.rotation.set(0,c.yaw,c.roll);
-  if(c.q){const gait=moved?(sp>4?2:1):0;animQuad(c.q,c.ph,gait,t+c.ph);if(!moved&&c.st!=='alert')c.q.head.rotation.x=.75+Math.sin(t*3+c.ph)*.06;if(c.st==='alert')c.q.head.rotation.x=-.25;if(c.type==='deer')c.q.tail.rotation.x=c.st==='flee'?-.6:.5}
+  if(c.q){const gait=moved?(sp>4?2:1):0;if(c.type==='deer')animateDeer(c.q,c.ph,gait,t+c.ph,c.st);else{animQuad(c.q,c.ph,gait,t+c.ph);if(!moved&&c.st!=='alert')c.q.head.rotation.x=.75+Math.sin(t*3+c.ph)*.06;if(c.st==='alert')c.q.head.rotation.x=-.25}}
   if(c.head&&!c.q){c.head.rotation.x=moved?Math.sin(c.ph*2)*.15:(c.type==='robin'||c.type==='chicken')&&Math.sin(t*2.3+c.ph)>.6?.7:Math.sin(t*.9+c.ph)*.12;if(c.type==='chicken'&&moved)c.head.position.z=.1+Math.sin(c.ph)*.025}
   if(c.tail&&!c.q)c.tail.rotation.x=Math.sin(t*3+c.ph)*.12+(moved?.2:0);
   if(c.wings)c.wings.forEach(w=>w.rotation.z=c.st==='fly'?w.userData.s*Math.sin(t*32)*.9:w.userData.s*-.2)}}
