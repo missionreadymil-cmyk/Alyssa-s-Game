@@ -469,9 +469,104 @@ function ribbon(x0,z0,x1,z1,w,mat,yo){const L=Math.hypot(x1-x0,z1-z0),n=Math.cei
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();const m=new THREE.Mesh(g,mat);m.receiveShadow=true;scene.add(m);return m}
 const winMat=new THREE.MeshBasicMaterial({color:'#9fd0e8'});
 {
- const HP={wall:pool(BOX,M('#ffffff'),130,true,true),roof:pool(PYR,M('#ffffff'),130,true,true),door:pool(BOX,M('#5b3f2c'),130),win:pool(BOX,winMat,520),chim:pool(BOX,M('#9a5b42'),130,true),post:pool(BOX,M('#f4f1ea'),7800,true),rail:pool(BOX,M('#f4f1ea'),15500),mbox:pool(BOX,M('#3a5a7a'),130),dash:pool(BOX,M('#e8e0b0'),900),dh:pool(BOX,M('#9a6a42'),40,true),dhr:pool(PYR,M('#6b3f2a'),40,true),bed:pool(BOX,M('#4b3523'),260)};
- const house=(x,z,w,h,d,wall,roof,face)=>{const y=H(x,z);padd(HP.wall,x,y+h/2,z,w,h,d,0,0,0,tmpC.set(wall));padd(HP.roof,x,y+h+2.3,z,w*.8,4.6,d*.8,0,0,0,tmpC.set(roof));
-  const fz=z+face*(d/2+.02);padd(HP.door,x,y+1.2,fz,1.5,2.4,.1);for(const dx of[-w*.3,w*.3])padd(HP.win,x+dx,y+h*.55,fz,2,1.4,.1);for(const dz of[-d*.2,d*.2])padd(HP.win,x+w/2+.02,y+h*.55,z+dz,.1,1.3,1.8);if(rnd()<.6)padd(HP.chim,x+w*.25,y+h+3.4,z,1,3,1)};
+ const houseCount=LOTS.length+1;
+ function houseTexture(roof){
+  const canvas=document.createElement('canvas');
+  canvas.width=256;canvas.height=256;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#faf8f4';ctx.fillRect(0,0,256,256);
+  const rows=roof?12:16,h=256/rows;
+  for(let row=0;row<rows;row++){
+   const y=row*h;
+   ctx.fillStyle=roof?'rgba(45,37,33,.23)':'rgba(72,63,53,.18)';
+   ctx.fillRect(0,y,256,1.2);
+   ctx.fillStyle='rgba(255,255,255,.42)';
+   ctx.fillRect(0,y+1.2,256,.9);
+   if(roof)for(let col=-1;col<9;col++){
+    const x=col*32+(row%2)*16;
+    ctx.fillStyle=`rgba(68,57,52,${.055+hash(col,row)*.10})`;
+    ctx.fillRect(x+1,y+2.2,31,h-2.2);
+    ctx.fillStyle='rgba(54,48,45,.16)';
+    ctx.fillRect(x,y+2,1,h-2);
+   }
+  }
+  return new THREE.CanvasTexture(canvas);
+ }
+ const gableProfile=new THREE.Shape();
+ gableProfile.moveTo(-.5,0);gableProfile.lineTo(.5,0);gableProfile.lineTo(0,1);gableProfile.closePath();
+ const gable=new THREE.ShapeGeometry(gableProfile);
+ const wallMat=new THREE.MeshLambertMaterial({map:houseTexture(false)});
+ const gableMat=new THREE.MeshLambertMaterial({map:wallMat.map,side:THREE.DoubleSide});
+ const roofMat=new THREE.MeshLambertMaterial({map:houseTexture(true)});
+ const HP={
+  wall:pool(BOX,wallMat,houseCount,true,true),
+  foundation:pool(BOX,M('#a49b8a'),houseCount),
+  gable:pool(gable,gableMat,houseCount*2,false,true),
+  roof:pool(BOX,roofMat,houseCount*2,true,true),
+  eave:pool(BOX,M('#e2ded1'),houseCount*4),
+  ridge:pool(BOX,M('#ffffff'),houseCount,false,true),
+  door:pool(BOX,M('#ffffff'),houseCount,false,true),
+  win:pool(BOX,winMat,houseCount*11),
+  frame:pool(BOX,M('#f0e8d7'),houseCount*25),
+  sill:pool(BOX,M('#e5dece'),houseCount*8),
+  shutter:pool(BOX,M('#ffffff'),houseCount*4,false,true),
+  stoop:pool(BOX,M('#b5a99b'),houseCount*2),
+  knob:pool(SPL,M('#bb8d4e'),houseCount),
+  chim:pool(BOX,M('#9b6552'),houseCount,true),
+  chimCap:pool(BOX,M('#75645d'),houseCount),
+  post:pool(BOX,M('#f4f1ea'),7800,true),rail:pool(BOX,M('#f4f1ea'),15500),mbox:pool(BOX,M('#3a5a7a'),130),dash:pool(BOX,M('#e8e0b0'),900),dh:pool(BOX,M('#9a6a42'),40,true),dhr:pool(PYR,M('#6b3f2a'),40,true),bed:pool(BOX,M('#4b3523'),260)};
+ const house=(x,z,w,h,d,wall,roof,face)=>{
+  const y=H(x,z),style=hash(x+7,z-9),rise=style<.34?2.55:style<.68?3.25:3.85;
+  const alongX=style>.68;
+  const span=alongX?d:w,length=alongX?w:d,heading=alongX?Math.PI/2:0;
+  const paint=new THREE.Color(wall),shingle=new THREE.Color(roof);
+  const place=(p,lx,ly,lz,sx,sy,sz,yaw=0,roll=0,color)=>{
+   const dx=alongX?lz:lx,dz=alongX?-lx:lz;
+   padd(p,x+dx,y+ly,z+dz,sx,sy,sz,heading+yaw,0,roll,color);
+  };
+  padd(HP.wall,x,y+h/2,z,w,h,d,0,0,0,paint);
+  padd(HP.foundation,x,y+.16,z,w+.07,.38,d+.07);
+  const half=span*.5,slope=Math.atan2(rise,half),panel=Math.hypot(half,rise);
+  for(const side of [-1,1]){
+   place(HP.gable,0,h,side*(length/2-.016),span,rise,1,0,0,paint);
+   place(HP.roof,side*(half/2+.14*Math.cos(slope)),h+rise/2-.14*Math.sin(slope),0,panel+.30,.21,length+.72,0,-side*slope,shingle);
+   place(HP.eave,side*(half+.25),h-.09,0,.12,.21,length+.72);
+   place(HP.eave,0,h-.01,side*(length/2+.045),span,.14,.13);
+  }
+  place(HP.ridge,0,h+rise+.10,0,.18,.15,length+.74,0,0,shingle);
+  // The front door faces the street; the local roof orientation is independent.
+  function facade(p,u,v,depth,sx,sy,sz,angle,color){
+   const c=Math.cos(angle),sn=Math.sin(angle);
+   padd(p,x+u*c+depth*sn,y+v,z-u*sn+depth*c,sx,sy,sz,angle,0,0,color);
+  }
+  const front=face===1?0:Math.PI,entry=d/2;
+  const doorPaint=new THREE.Color(style<.34?'#526759':style<.68?'#76493a':'#3e5563');
+  facade(HP.stoop,0,.075,entry+.23,2.0,.17,.60,front);
+  facade(HP.stoop,0,.19,entry+.12,1.8,.16,.38,front);
+  facade(HP.frame,0,1.31,entry+.050,1.53,2.34,.125,front);
+  facade(HP.door,0,1.29,entry+.133,1.32,2.14,.10,front,doorPaint);
+  facade(HP.win,0,1.78,entry+.192,.77,.56,.024,front);
+  facade(HP.knob,.49,1.19,entry+.201,.056,.056,.047,front);
+  function window(u,v,depth,angle,shutters){
+   facade(HP.frame,u,v,depth+.061,1.81,1.47,.115,angle);
+   facade(HP.win,u,v,depth+.137,1.58,1.24,.084,angle);
+   facade(HP.frame,u,v,depth+.192,.055,1.27,.045,angle);
+   facade(HP.frame,u,v,depth+.192,1.61,.058,.045,angle);
+   facade(HP.sill,u,v-.74,depth+.125,1.94,.107,.32,angle);
+   if(shutters)for(const side of [-1,1])
+    facade(HP.shutter,u+side*1.09,v,depth+.084,.33,1.38,.125,angle,doorPaint);
+  }
+  for(const side of [-1,1]){
+   window(side*w*.27,2.92,entry,front,style<.71);
+   window(side*w*.24,3.08,entry,front+Math.PI,false);
+   window(side*d*.21,2.9,w/2,Math.PI/2,false);
+   window(side*d*.21,2.9,w/2,-Math.PI/2,false);
+  }
+  if(rnd()<.6){
+   place(HP.chim,span*.23,h+rise*.76,length*.17,.62,2.05,.76);
+   place(HP.chimCap,span*.23,h+rise*.76+1.07,length*.17,.81,.18,.94);
+  }
+ };
  const fence=(x0,z0,x1,z1)=>{const L=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(L/2.5)),ry=Math.atan2(x1-x0,z1-z0);let px,pz,py;
   for(let i=0;i<=n;i++){const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n,y=H(x,z);padd(HP.post,x,y+.55,z,.12,1.1,.12);if(i){const mx=(x+px)/2,mz=(z+pz)/2,my=(y+py)/2;for(const hh of[.6,.95])padd(HP.rail,mx,my+hh,mz,.05,.07,L/n,ry)}px=x;pz=z;py=y}};
  house(HX,HZ,16,7,12,'#e9dcc6','#8a4b3b',-1);fence(58,-40,58,40);fence(58,-40,116,-40);fence(58,40,116,40);
