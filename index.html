@@ -125,7 +125,7 @@ body.sleeping #joy,body.sleeping #btns{display:none}
   <div class="bar">Health<i><b id="sL" style="background:#4f8a2c"></b></i></div>
   <span id="cover">Out in the open</span>
 </div>
-<div class="hud play-only" id="tr"><button class="pill" id="bSnd">Sound on</button><button class="pill" id="bView">1st person</button><button class="pill" id="bGoals">Goals</button></div>
+<div class="hud play-only" id="tr"><button class="pill" id="bSnd">Sound on</button><button class="pill" id="bView">1st person</button><button class="pill" id="bGoals">Goals</button><button class="pill" id="bMenu">Menu</button></div>
 <div class="hud play-only" id="mapw"><canvas id="mm" width="232" height="232"></canvas><span id="reg">Clover Meadow</span></div>
 <div class="hud" id="goals"><h3>Bunny goals</h3><ul id="gl"></ul></div>
 <div class="hud" id="msg"></div>
@@ -777,14 +777,103 @@ const HK={st:'idle',t:70,a:0,from:new THREE.Vector3(),hit:false,bird:hawk};
 /* ============ cars ============ */
 const CARC=['#c23b2e','#2f5f9a','#e8e4da','#3a3a3e','#d9a33a','#4f7a4a','#8a8f96'];
 const cars=[];
-function makeCar(col){const g=new THREE.Group();const bm=M(col);const b=new THREE.Mesh(BOX,bm);b.scale.set(1.9,.7,4.3);b.position.y=.6;b.castShadow=true;g.add(b);
- const cab=new THREE.Mesh(BOX,M('#9fb8c6'));cab.scale.set(1.6,.6,2.2);cab.position.set(0,1.2,-.2);g.add(cab);const top=new THREE.Mesh(BOX,bm);top.scale.set(1.62,.08,2.1);top.position.set(0,1.52,-.2);g.add(top);
- for(const[x,z]of[[-.85,1.4],[.85,1.4],[-.85,-1.4],[.85,-1.4]]){const w=new THREE.Mesh(CYL,M('#1d1d1f'));w.scale.set(.36,.3,.36);w.rotation.z=Math.PI/2;w.position.set(x,.36,z);g.add(w)}
- const hl=new THREE.MeshBasicMaterial({color:'#fff6d8'}),tl=new THREE.MeshBasicMaterial({color:'#d8262a'});for(const s of[-1,1]){const h=new THREE.Mesh(BOX,hl);h.scale.set(.35,.15,.05);h.position.set(s*.6,.72,2.16);g.add(h);const t=new THREE.Mesh(BOX,tl);t.scale.set(.35,.15,.05);t.position.set(s*.6,.72,-2.16);g.add(t)}
- scene.add(g);return g}
-function carRoute(){const a=AV[(rnd()*AV.length)|0],cx=CROSS[0],zEnd=a>0?356:-356;
- return rnd()<.5?[[cx+1.7,zEnd],[cx+1.7,a+1.7],[500,a+1.7]]:[[500,a-1.7],[cx-1.7,a-1.7],[cx-1.7,zEnd]]}
-for(let i=0;i<9;i++){const c={g:makeCar(CARC[i%CARC.length]),route:carRoute(),seg:0,u:rnd(),sp:10,honk:0};cars.push(c)}
+// A body built from tapered cross-sections keeps the hood, fenders and bumpers distinct.
+function carShell(sections){
+ const positions=[],indices=[];
+ for(const [z,width,bottom,top] of sections){
+  positions.push(-width*.82,bottom,z,width*.82,bottom,z,width,top-.16,z,
+   width*.82,top,z,-width*.82,top,z,-width,top-.16,z);
+ }
+ for(let row=0;row<sections.length-1;row++){
+  for(let side=0;side<6;side++){
+   const a=row*6+side,b=row*6+(side+1)%6;
+   indices.push(a,b,a+6,b,b+6,a+6);
+  }
+ }
+ const last=(sections.length-1)*6;
+ for(let i=1;i<5;i++)indices.push(0,i+1,i,last,last+i,last+i+1);
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geometry.setIndex(indices);
+ geometry.computeVertexNormals();
+ return geometry;
+}
+const carBodyGeo=carShell([[-2.15,.69,.43,.77],[-1.92,.91,.34,.91],[-1.38,.98,.33,.98],
+ [.7,.98,.33,.94],[1.62,.94,.36,.81],[2.02,.78,.41,.69],[2.11,.68,.46,.61]]);
+const carGlassGeo=carShell([[-1.31,.76,.92,.99],[-.83,.69,.93,1.40],
+ [.25,.67,.91,1.42],[.97,.74,.88,.96]]);
+const carRoofGeo=carShell([[-.85,.56,1.39,1.42],[-.66,.61,1.40,1.47],
+ [.13,.61,1.41,1.48],[.34,.56,1.40,1.44]]);
+const carTireGeo=new THREE.CylinderGeometry(.36,.36,.23,16);
+const carRimGeo=new THREE.CylinderGeometry(.22,.22,.244,12);
+const carHeadlamp=new THREE.MeshBasicMaterial({color:'#fff2c8'});
+function makeCar(col){
+ const g=new THREE.Group(),paint=M(col),rubber=M('#24242a'),trim=M('#303843'),metal=M('#a0a9af');
+ function add(geo,mat,x=0,y=0,z=0,sx=1,sy=1,sz=1,parent=g){
+  const part=new THREE.Mesh(geo,mat);
+  part.position.set(x,y,z);
+  part.scale.set(sx,sy,sz);
+  parent.add(part);
+  return part;
+ }
+ add(carBodyGeo,paint).castShadow=true;
+ add(carGlassGeo,M('#557483'));
+ add(carRoofGeo,paint);
+ add(SPL,trim,0,.54,2.08,.67,.12,.05);
+ add(SPL,trim,0,.46,-2.12,.72,.10,.06);
+ const brakeMaterial=new THREE.MeshBasicMaterial({color:'#ba383a'});
+ for(const side of [-1,1]){
+  add(SPL,carHeadlamp,side*.59,.65,2.01,.24,.085,.08);
+  add(SPL,brakeMaterial,side*.63,.72,-2.11,.21,.079,.041);
+  add(SPL,paint,side*.82,1.02,.59,.14,.065,.11);
+  add(SPL,trim,side*.91,1.065,-.04,.027,.31,.08);
+  add(SPL,metal,side*.958,.91,-.31,.018,.025,.13);
+ }
+ const wheels=[];
+ for(const z of [1.34,-1.34]){
+  for(const side of [-1,1]){
+   const pivot=new THREE.Group(),axle=new THREE.Group();
+   pivot.position.set(side*.89,.36,z);
+   g.add(pivot);
+   pivot.add(axle);
+   add(carTireGeo,rubber,0,0,0,1,1,1,axle).rotation.z=Math.PI/2;
+   add(carRimGeo,metal,0,0,0,1,1,1,axle).rotation.z=Math.PI/2;
+   for(let i=0;i<5;i++){
+    const angle=i*Math.PI*2/5;
+    add(SPL,trim,side*.125,Math.sin(angle)*.13,Math.cos(angle)*.13,.008,.024,.024,axle);
+   }
+   wheels.push({pivot,axle,front:z>0});
+  }
+ }
+ scene.add(g);
+ return {g,wheels,brakeMaterial};
+}
+function carRoute(){
+ const a=AV[(rnd()*AV.length)|0],cx=CROSS[0],end=Math.sign(a),zEnd=end*356,L=1.65;
+ const inbound=rnd()<.5;
+ const nodes=(inbound?[[cx+end*L,zEnd],[cx+end*L,a+L],[500,a+L]]:
+  [[500,a-L],[cx-end*L,a-L],[cx-end*L,zEnd]]).map(([x,z])=>new THREE.Vector2(x,z));
+ const [start,corner,finish]=nodes;
+ const incoming=corner.clone().sub(start).normalize(),outgoing=finish.clone().sub(corner).normalize();
+ const radius=3.2;
+ const entry=corner.clone().addScaledVector(incoming,-radius);
+ const exit=corner.clone().addScaledVector(outgoing,radius);
+ const center=entry.clone().addScaledVector(outgoing,radius);
+ const from=entry.clone().sub(center).angle();
+ const direction=incoming.x*outgoing.y-incoming.y*outgoing.x;
+ const paths=[
+  {curve:new THREE.LineCurve(start,entry),steer:0},
+  {curve:new THREE.EllipseCurve(center.x,center.y,radius,radius,from,from+direction*Math.PI/2,direction<0),steer:-direction*Math.atan(2.68/radius)},
+  {curve:new THREE.LineCurve(exit,finish),steer:0}
+ ];
+ return paths.map(path=>({...path,length:path.curve.getLength()}));
+}
+const carPoint=new THREE.Vector2(),carTangent=new THREE.Vector2();
+for(let i=0;i<9;i++){
+ const car=makeCar(CARC[i%CARC.length]);
+ const route=carRoute();
+ cars.push({...car,route,seg:0,distance:rnd()*route[0].length,sp:10,honk:0,steer:0,spin:0});
+}
 
 /* ============ wildlife: friendly animals that live in each place ============ */
 const PASTURE={x0:32,x1:48,z0:-334,z1:-250},FYARD={x0:-4,x1:28,z0:-279,z1:-268};
@@ -1075,15 +1164,27 @@ $('breeds').innerHTML=BREEDS.map((b,i)=>`<button class="breed${i?'':' on'}" data
 $('zones').innerHTML=ZONES.map((z,i)=>`<button class="chip${i?'':' on'}" data-i="${i}">${z.name}</button>`).join('');
 function placeAtZone(){P.x=zone.x;P.z=zone.z;updateChunks(true);const[x,z]=findSpot(zone.x,zone.z);P.x=x;P.z=z;P.y=gH(x,z)}
 $('breeds').addEventListener('click',e=>{const b=e.target.closest('.breed');if(!b)return;document.querySelectorAll('.breed').forEach(q=>q.classList.toggle('on',q===b));setBreed(BREEDS[+b.dataset.i]);startAct('stretch')});
-$('zones').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;document.querySelectorAll('.chip').forEach(q=>q.classList.toggle('on',q===b));zone=ZONES[+b.dataset.i];placeAtZone()});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;document.querySelectorAll('.chip').forEach(q=>q.classList.toggle('on',q===b));zone=ZONES[+b.dataset.i];if(P.sleep)wake();if(P.under)goOut();P.vx=P.vy=P.vz=0;P.ground=true;placeAtZone()});
 if(matchMedia('(pointer:fine)').matches)$('keys').textContent='Keyboard: WASD or arrows to hop, hold C to walk, hold Shift to run, Space for a binky, E to eat, drink, nuzzle or go in, hold F to dig, Y to yawn and stretch, V to switch view, M for sound. Drag to look around.';
+$('bMenu').addEventListener('click',openMainMenu);
+function openMainMenu(){
+ if(mode!=='play')return;
+ mode='menu';
+ digHeld=false;binkyReq=false;jx=jy=0;
+ joyId=lookId=null;
+ knob.style.transform='';
+ for(const key in keys)keys[key]=false;
+ $('goals').classList.remove('open');
+ document.body.classList.remove('playing');
+ $('menu').hidden=false;
+}
 $('go').addEventListener('click',()=>{auInit();name=($('nm').value||'Nibbles').trim().slice(0,14);$('who').textContent=name;mode='play';$('menu').hidden=true;document.body.classList.add('playing');
  camYaw=P.yaw;P.act=null;drawGoals();setButtons();toast(`Hi ${name}! The whole world is out there. Stay fed, watered, warm and safe.`);toast('Use the map in the corner to find your way home.')});
 
 /* ============ input ============ */
 const keys={};let jx=0,jy=0,joyId=null,lookId=null,lx=0,ly=0,digHeld=false,binkyReq=false;
 let view=3,camYaw=Math.PI,camPitch=.32,camDist=2.4;
-addEventListener('keydown',e=>{if(e.target.id==='nm')return;keys[e.code]=true;if(mode!=='play'||e.repeat)return;
+addEventListener('keydown',e=>{if(e.target.id==='nm')return;if(e.code==='Escape'&&mode==='play'){openMainMenu();return}keys[e.code]=true;if(mode!=='play'||e.repeat)return;
  if(e.code==='Space'){binkyReq=true;e.preventDefault()}if(e.code==='KeyE')doAction();if(e.code==='KeyF')digHeld=true;if(e.code==='KeyV')toggleView();if(e.code==='KeyG')$('goals').classList.toggle('open');if(e.code==='KeyY')stretchBtn();if(e.code==='KeyM')sndBtn()});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyF')digHeld=false});
 const joy=$('joy'),knob=$('knob');
@@ -1447,13 +1548,38 @@ function caught(p,ax,az){const dmg={fox:35,dog:15,cat:10}[p.kind];P.hp=Math.max(
  const[x,z]=findSpot(P.x+ax*2.5,P.z+az*2.5);P.x=x;P.z=z;P.y=gH(x,z);p.st='leave';p.t=0;p.cool=18;
  toast({fox:'Yikes! The fox nipped your tail. You wriggled free, but run home and rest!',dog:'The dog bowled you over with a big sniff. Hop out of the yard!',cat:'The cat batted you with its paw. Scram!'}[p.kind])}
 
-function carUpdate(dt){for(const c of cars){const r=c.route,a=r[c.seg],b=r[c.seg+1];const L=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/L,dz=(b[1]-a[1])/L;
- const x=a[0]+(b[0]-a[0])*c.u,z=a[1]+(b[1]-a[1])*c.u;
- const rx2=P.x-x,rz2=P.z-z,lon=rx2*dx+rz2*dz,lat=-rx2*dz+rz2*dx;let target=10;
- if(!P.under&&lon>2&&lon<14&&Math.abs(lat)<1.6){target=0;if(c.honk<=0){c.honk=4;play('honk',x,z,1.3)}}if(c.honk>0)c.honk-=dt;
- c.sp+=(target-c.sp)*Math.min(1,dt*(target<c.sp?2.5:.8));c.u+=c.sp*dt/L;if(c.u>=1){c.u=0;c.seg++;if(c.seg>=r.length-1){c.route=carRoute();c.seg=0}}
- c.g.position.set(x,gH(x,z),z);c.g.rotation.y=Math.atan2(dx,dz);
- if(mode==='play'&&!P.under&&Math.abs(lon)<2.4&&Math.abs(lat)<1.15&&c.sp>2&&P.y<gH(P.x,P.z)+.6){P.hp=Math.max(1,P.hp-45);P.joy=Math.max(0,P.joy-15);play('honk',x,z,1.5);play('squeak',P.x,P.z,1);
+function carUpdate(dt){
+ for(const c of cars){
+  let path=c.route[c.seg];
+  path.curve.getPoint(c.distance/path.length,carPoint);
+  path.curve.getTangent(c.distance/path.length,carTangent);
+  const x=carPoint.x,z=carPoint.y,dx=carTangent.x,dz=carTangent.y;
+  const rx2=P.x-x,rz2=P.z-z,lon=rx2*dx+rz2*dz,lat=-rx2*dz+rz2*dx;
+  const untilTurn=path.length-c.distance;
+  let target=c.seg===1?4.5:c.seg===0?Math.min(10,Math.sqrt(4.5**2+6*untilTurn)):10;
+  if(!P.under&&lon>2&&lon<14&&Math.abs(lat)<1.6){
+   target=0;
+   if(c.honk<=0){c.honk=4;play('honk',x,z,1.3)}
+  }
+  c.honk=Math.max(0,c.honk-dt);
+  const braking=target<c.sp-.25;
+  c.sp+=(target-c.sp)*Math.min(1,dt*(braking?2.5:.8));
+  c.distance+=c.sp*dt;
+  while(c.distance>=path.length){
+   c.distance-=path.length;
+   if(++c.seg===c.route.length){c.route=carRoute();c.seg=0}
+   path=c.route[c.seg];
+  }
+  c.g.position.set(x,gH(x,z),z);
+  c.g.rotation.y=Math.atan2(dx,dz);
+  c.steer+=(path.steer-c.steer)*Math.min(1,dt*9);
+  c.spin=(c.spin+c.sp*dt/.36)%(Math.PI*2);
+  for(const wheel of c.wheels){
+   if(wheel.front)wheel.pivot.rotation.y=c.steer;
+   wheel.axle.rotation.x=c.spin;
+  }
+  c.brakeMaterial.color.set(braking?'#ff4d3c':'#ba383a');
+  if(mode==='play'&&!P.under&&Math.abs(lon)<2.4&&Math.abs(lat)<1.15&&c.sp>2&&P.y<gH(P.x,P.z)+.6){P.hp=Math.max(1,P.hp-45);P.joy=Math.max(0,P.joy-15);play('honk',x,z,1.5);play('squeak',P.x,P.z,1);
   const s=lat>=0?1:-1;P.x+=-dz*s*3;P.z+=dx*s*3;P.y=gH(P.x,P.z);toast('HONK! A car nearly flattened you! Always look both ways before crossing.')}}}
 
 function hawkUpdate(dt,t,cover){
