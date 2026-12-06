@@ -2076,7 +2076,7 @@ function showBurrows(start){
 const BURROW_CUTS=16;
 function burrowShell(volume,geometry){
  const material=dirtIn.clone(),a=Array.from({length:BURROW_CUTS},()=>new THREE.Vector4()),b=a.map(()=>new THREE.Vector4());
- const mouth=new THREE.Vector4();
+ const mouth=new THREE.Vector4(0,0,0,0);
  material.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{uCavityA:{value:a},uCavityB:{value:b},uBurrowMouth:{value:mouth}});
   shader.vertexShader='varying vec3 vBurrowPoint,vBurrowNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>',
