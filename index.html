@@ -72,7 +72,7 @@ body:not(.playing) .play-only{display:none!important}
     <h2>Name your bunny</h2>
     <input id="nm" maxlength="14" value="Nibbles" aria-label="Bunny name">
     <button id="go">Start hopping</button>
-    <details><summary>Controls</summary><p class="keys" id="keys">Phone or tablet: left thumb steers (push a little to walk, all the way to hop), drag the screen to look around, buttons on the right do the rest. Turn your sound on!</p></details>
+    <details><summary>Controls</summary><p class="keys" id="keys">Phone or tablet: left thumb steers (push a little to walk, all the way to hop), drag the screen to look around, tap Defend when a ground predator lunges. Turn your sound on!</p></details>
   </div>
 </div>
 
@@ -111,6 +111,10 @@ body:not(.playing) .play-only{display:none!important}
 .btn.wide{grid-column:1/3;width:auto;height:44px;border-radius:22px}
 .btn.hop{background:var(--carrot);color:#fff}
 .btn.act{background:#4f8a2c;color:#fff}
+.btn.defend{background:#806244;color:#fff}
+.btn.defend.ready{background:#b85928;box-shadow:0 0 0 3px #ffd288,0 3px 0 rgba(0,0,0,.18)}
+.btn.defend:disabled{opacity:.58}
+#bDef[hidden]{display:none}
 .btn.on{background:#ffd166}
 .btn:disabled{opacity:.45}
 #den{position:fixed;inset:0;z-index:5;display:none;align-items:flex-end;justify-content:center;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(30,18,8,0) 30%,rgba(30,18,8,.8) 100%);padding:0 16px max(26px,env(safe-area-inset-bottom))}
@@ -150,6 +154,7 @@ body.sleeping #joy,body.sleeping #btns{display:none}
 <div class="hud play-only" id="joy"><div id="knob"></div></div>
 <div class="hud play-only" id="btns">
   <button class="btn wide" id="bStr">Yawn and stretch</button>
+  <button class="btn wide defend" id="bDef" title="Defend (R)" aria-keyshortcuts="R">Defend</button>
   <button class="btn" id="bRun">Hop</button>
   <button class="btn hop" id="bHop">Binky</button>
   <button class="btn" id="bDig">Dig</button>
@@ -1349,8 +1354,25 @@ function digPose(t){const q=lerpP(SIT,SIT,0),s=Math.sin(t*22),k=Math.max(0,Math.
  if(P.under){q.fl=[-.46+s*.24,-.42+s*.16,-1.05];q.fr=[-.46-s*.24,-.42-s*.16,-1.05];q.hl=[-.53,.63,-1.22+k*.24];q.hr=q.hl.slice();q.p=.14;q.y=-.045;q.ea=1;q.rb=.035*k}
  return q}
 const bump=(u,a,b)=>u<a||u>b?0:Math.sin((u-a)/(b-a)*Math.PI);
-const ACTDUR={stretch:4.3,yawn:2.2,groom:3.1,peri:2.6,sleep:1e9,nestdig:2.6,drink:2.2};
+const ACTDUR={defend:.55,stretch:4.3,yawn:2.2,groom:3.1,peri:2.6,sleep:1e9,nestdig:2.6,drink:2.2};
+function defensePose(u){
+ const brace=ss(0,.075,u)*(1-ss(.075,.17,u));
+ const rise=ss(.06,.19,u)*(1-ss(.30,.53,u));
+ const left=bump(u,.105,.34),right=bump(u,.16,.40);
+ const q=lerpP(SIT,PERI,rise*.66);
+ q.p+=brace*.16+(left+right)*.085;
+ q.y+=rise*.025-brace*.038;
+ q.rb-=brace*.13;
+ q.hd+=rise*.20;
+ q.ea=.52*brace+.13*rise;
+ q.hl=lerpP(SIT,LAND,brace*.55+rise*.36).hl;
+ q.hr=q.hl.slice();
+ q.fl=[q.fl[0]-left*.9,q.fl[1]-left*1.65,q.fl[2]-left*1.75];
+ q.fr=[q.fr[0]-right*.9,q.fr[1]-right*1.65,q.fr[2]-right*1.75];
+ return q;
+}
 function actPose(A,t){const u=A.t;let q;
+ if(A.k==='defend')return defensePose(u);
  if(A.k==='stretch'){if(u<.7)q=lerpP(SIT,DOG,ss(0,.7,u));else if(u<2.1){q=lerpP(DOG,DOG,0);const st=Math.floor((u-.7)*3)%2;q.fl[0]-=st*.08;q.fr[0]-=(1-st)*.08}
   else if(u<2.7)q=lerpP(DOG,HIND,ss(2.1,2.7,u));else if(u<3.6)q=lerpP(HIND,HIND,0);else q=lerpP(HIND,SIT,ss(3.6,4.3,u));q.yw=bump(u,.8,2.05)}
  else if(A.k==='yawn'){q=lerpP(SIT,SIT,0);q.yw=bump(u,.1,2.05);q.p=-.08*q.yw}
@@ -1387,6 +1409,51 @@ function slopeTilt(x,z,yaw){const fx=Math.sin(yaw)*.25,fz=Math.cos(yaw)*.25;cons
 /* ============ player ============ */
 const P={x:0,z:0,y:0,vx:0,vz:0,vy:0,ground:true,yaw:0,ty:0,gait:'hop',cd:0,cdMax:.09,bcd:0,spin:0,eat:0,dig:0,under:null,sleep:false,act:null,idle:0,nextIdle:9,airT:0,airDur:.4,wph:0,tilt:0,pitch:0,roll2:0,food:85,water:85,energy:90,warm:80,joy:70,hp:100,acd:0,digDown:true,roll:0};
 let bun=null,S=1,pMoving=false;
+const DEFENSE_COST=5,DEFENSE_COOLDOWN=1.10;
+const DEFENSE_START=.09,DEFENSE_END=.42;
+const PREDATOR_WINDUP={fox:.43,dog:.49,cat:.37};
+const counterCue=p=>p.st==='lunge'||(p.st==='windup'&&p.t>=PREDATOR_WINDUP[p.kind]-.24);
+const attackReach=()=>.55+.30*S;
+function defenseAvailable(){
+ return mode==='play'&&!P.under&&!P.sleep&&!P.swimming;
+}
+function requestDefense(){
+ if(!defenseAvailable()||P.defenseCool>0||P.energy<DEFENSE_COST)return;
+ P.defenseBuffer=.36;
+}
+function updateDefense(dt){
+ P.defenseCool=Math.max(0,(P.defenseCool||0)-dt);
+ if(!(P.defenseBuffer>0))return;
+ P.defenseBuffer-=dt;
+ if(!defenseAvailable()||!P.ground)return;
+ P.defenseBuffer=0;
+ let target=null,nearest=attackReach()+1.1;
+ for(const p of preds){
+  if(p.st!=='windup'&&p.st!=='lunge')continue;
+  const distance=Math.hypot(P.x-p.x,P.z-p.z);
+  if(distance<nearest&&Math.abs(P.y-gH(p.x,p.z))<.65*S){target=p;nearest=distance}
+ }
+ if(target)P.yaw=P.ty=Math.atan2(target.x-P.x,target.z-P.z);
+ else if(view===1)P.yaw=P.ty=camYaw;
+ P.energy-=DEFENSE_COST;
+ P.defenseCool=DEFENSE_COOLDOWN;
+ P.eat=0;P.dig=0;P.vx=P.vz=0;
+ startAct('defend');
+ play('thump',P.x,P.z,.55);
+}
+function counterLunge(p,dx,dz,d){
+ const act=P.act;
+ if(act?.k!=='defend'||act.used||act.t<DEFENSE_START||act.t>DEFENSE_END||
+    d>attackReach()+.42*S||-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw)<d*.42)return false;
+ act.used=true;p.st='recoil';p.t=0;p.tgt=null;
+ p.recoilX=-dx/(d||1);p.recoilZ=-dz/(d||1);
+ play('thump',P.x,P.z,1);
+ puff(P.x-dx*.43,P.y+.25*S,P.z-dz*.43,'#aa8252',4);
+ P.joy=Math.min(100,P.joy+3);
+ toast(`You startled the ${p.kind}! Hop to cover while it backs off.`);
+ goal('escape');
+ return true;
+}
 function setBreed(b){breed=b;S=b.size;if(bun)scene.remove(bun.root);bun=makeRabbit(b);bun.root.traverse(o=>o.layers.enable(BURROW_LAYER))}
 function hidden(){if(P.under)return true;if(P.swimming)return false;if(tallGrass(P.x,P.z)&&S<1.3)return true;if(inCorn(P.x,P.z))return true;const rd=Math.abs(P.x-rx(P.z));if(rd>4&&rd<9.5)return true;
  return forNear(P.x,P.z,ch=>{for(const c of ch.cov){const dx=P.x-c[0],dz=P.z-c[1];if(dx*dx+dz*dz<c[2]*c[2])return true}return false})}
@@ -2337,7 +2404,7 @@ function drawMini(){const g=mmc,W2=232,sc=2.4;g.save();g.clearRect(0,0,W2,W2);g.
  g.translate(W2/2,W2/2);g.rotate(camYaw-Math.PI);g.imageSmoothingEnabled=true;
  g.drawImage(MAPC,-(P.x+500)/5*sc,-(P.z+500)/5*sc,200*sc,200*sc);
  const dot=(x,z,col,r)=>{g.fillStyle=col;g.beginPath();g.arc((x-P.x)/5*sc,(z-P.z)/5*sc,r,0,7);g.fill()};
- burrows.forEach(b=>dot(b.E.x,b.E.z,'#5a3518',6));npcs.forEach(n=>{if(n.friend)dot(n.x,n.z,'#ec6f9a',4)});preds.forEach(p=>{if(p.st==='chase')dot(p.x,p.z,'#d8262a',5)});
+ burrows.forEach(b=>dot(b.E.x,b.E.z,'#5a3518',6));npcs.forEach(n=>{if(n.friend)dot(n.x,n.z,'#ec6f9a',4)});preds.forEach(p=>{if(['chase','windup','lunge'].includes(p.st))dot(p.x,p.z,'#d8262a',5)});
  g.restore();g.save();g.translate(W2/2,W2/2);g.rotate(-(P.yaw-camYaw));g.fillStyle='#fff';g.strokeStyle='#2b2418';g.lineWidth=3;g.beginPath();g.moveTo(0,-11);g.lineTo(8,8);g.lineTo(0,4);g.lineTo(-8,8);g.closePath();g.stroke();g.fill();g.restore()}
 
 /* ============ menu ============ */
@@ -2347,12 +2414,12 @@ $('zones').innerHTML=ZONES.map((z,i)=>`<button class="chip${i?'':' on'}" data-i=
 function placeAtZone(){P.swimming=false;P.x=zone.x;P.z=zone.z;updateChunks(true);const[x,z]=findSpot(zone.x,zone.z);P.x=x;P.z=z;P.y=gH(x,z)}
 $('breeds').addEventListener('click',e=>{const b=e.target.closest('.breed');if(!b)return;document.querySelectorAll('.breed').forEach(q=>q.classList.toggle('on',q===b));setBreed(BREEDS[+b.dataset.i]);startAct('stretch')});
 $('zones').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;document.querySelectorAll('.chip').forEach(q=>q.classList.toggle('on',q===b));zone=ZONES[+b.dataset.i];if(P.sleep)wake();if(P.under)goOut();P.vx=P.vy=P.vz=0;P.ground=true;placeAtZone()});
-if(matchMedia('(pointer:fine)').matches)$('keys').textContent='Keyboard: WASD or arrows to hop, hold C to walk, hold Shift to run, Space for a binky, E to eat, drink, nuzzle or go in, hold F to dig, Y to yawn and stretch, V to switch view, M for sound. Drag to look around.';
+if(matchMedia('(pointer:fine)').matches)$('keys').textContent='Keyboard: WASD or arrows to hop, hold C to walk, hold Shift to run, Space for a binky, E to eat, drink, nuzzle or go in, hold F to dig, R to defend against a lunging predator, Y to yawn and stretch, V to switch view, M for sound. Drag to look around.';
 $('bMenu').addEventListener('click',openMainMenu);
 function openMainMenu(){
  if(mode!=='play')return;
  mode='menu';
- digHeld=false;binkyReq=false;jx=jy=0;
+ digHeld=false;binkyReq=false;P.defenseBuffer=0;if(P.act?.k==='defend')P.act=null;jx=jy=0;
  joyId=lookId=null;
  knob.style.transform='';
  for(const key in keys)keys[key]=false;
@@ -2369,7 +2436,7 @@ let view=3,camYaw=Math.PI,camPitch=.32,camDist=2.4,previewTime=0;
 const wideTitleView=matchMedia('(min-width:900px) and (min-height:560px)');
 const titleYaw=()=> (zone.id==='garden'?Math.PI*.42:zone.id==='farm'?Math.PI:0)+Math.sin(previewTime*.19)*.48;
 addEventListener('keydown',e=>{if(e.target.id==='nm')return;if(e.code==='Escape'&&mode==='play'){openMainMenu();return}keys[e.code]=true;if(mode!=='play'||e.repeat)return;
- if(e.code==='Space'){binkyReq=true;e.preventDefault()}if(e.code==='KeyE')doAction();if(e.code==='KeyF')digHeld=true;if(e.code==='KeyV')toggleView();if(e.code==='KeyG')$('goals').classList.toggle('open');if(e.code==='KeyY')stretchBtn();if(e.code==='KeyM')sndBtn()});
+ if(e.code==='Space'){binkyReq=true;e.preventDefault()}if(e.code==='KeyE')doAction();if(e.code==='KeyR'&&!e.repeat)requestDefense();if(e.code==='KeyF')digHeld=true;if(e.code==='KeyV')toggleView();if(e.code==='KeyG')$('goals').classList.toggle('open');if(e.code==='KeyY')stretchBtn();if(e.code==='KeyM')sndBtn()});
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyF')digHeld=false});
 const joy=$('joy'),knob=$('knob');
 function joyMove(e){const r=joy.getBoundingClientRect();let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);const d=Math.hypot(dx,dy),mx=48;if(d>mx){dx*=mx/d;dy*=mx/d}knob.style.transform=`translate(${dx}px,${dy}px)`;jx=dx/mx;jy=-dy/mx}
@@ -2388,9 +2455,9 @@ function setButtons(){const u=!!P.under;$('bView').disabled=u;$('bView').textCon
  for(const id of ['bHop','bDig','bStr'])$(id).disabled=!!P.swimming;
  if(P.swimming)$('bRun').textContent='Swim';$('bRun').disabled=!!P.swimming}
 function gaitBtn(){if(P.under)P.digDown=!P.digDown;else P.gait={hop:'walk',walk:'run',run:'hop'}[P.gait];setButtons()}
-function stretchBtn(){if(mode!=='play'||P.sleep||P.swimming||!P.ground)return;startAct(rnd()<.75?'stretch':'yawn')}
+function stretchBtn(){if(mode!=='play'||P.act?.k==='defend'||P.sleep||P.swimming||!P.ground)return;startAct(rnd()<.75?'stretch':'yawn')}
 const tap=(id,f)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();f()});
-tap('bHop',()=>{if(P.under){if(inNest())headOut();else nestBtn()}else binkyReq=true});tap('bAct',()=>doAction());tap('bView',toggleView);tap('bGoals',()=>$('goals').classList.toggle('open'));tap('bRun',gaitBtn);tap('bStr',stretchBtn);tap('bSnd',sndBtn);
+tap('bHop',()=>{if(P.under){if(inNest())headOut();else nestBtn()}else binkyReq=true});tap('bAct',()=>doAction());tap('bView',toggleView);tap('bGoals',()=>$('goals').classList.toggle('open'));tap('bRun',gaitBtn);tap('bStr',stretchBtn);$('bDef').addEventListener('click',requestDefense);tap('bSnd',sndBtn);
 $('bDig').addEventListener('pointerdown',e=>{e.preventDefault();digHeld=true;$('bDig').setPointerCapture(e.pointerId)});
 for(const ev of['pointerup','pointercancel','lostpointercapture'])$('bDig').addEventListener(ev,()=>digHeld=false);
 $('out').addEventListener('click',()=>wake());
@@ -2408,7 +2475,7 @@ function findNear(){
  for(const c of crits.values()){if(!c.g.visible||c.st==='climb'||c.st==='fly')continue;const d=Math.hypot(c.x-P.x,c.z-P.z),r=(c.big?1.7:.7)*S+.5;if(d<r&&d<bd){bd=d;best={k:'sniff',c}}}
  if(!best&&waterAhead()&&P.water<98)best={k:'drink'};
  return best}
-function doAction(){if(mode!=='play'||P.sleep||P.swimming||!near||P.acd>0)return;P.acd=.5;P.act=null;
+function doAction(){if(mode!=='play'||P.act?.k==='defend'||P.sleep||P.swimming||!near||P.acd>0)return;P.acd=.5;P.act=null;
  if(near.k==='eat'){const f=near.f,T=FT[f.type];f.on=false;f.t=R(70,140);drawFood(f);P.eat=1.1;P.food=Math.min(100,P.food+T.food);P.water=Math.min(100,P.water+3);P.joy=Math.min(100,P.joy+T.joy);
   play('crunch',P.x,P.z,1);puff(f.x,f.y+.1,f.z,'#9ccc4a',5);toast(`Munch munch! ${name} ate ${T.name}.`);if(f.type==='dandelion')goal('dand');if(f.type==='carrot')goal('carrot')}
  else if(near.k==='drink'){startAct('drink');play('lap',P.x,P.z,1)}
@@ -2694,12 +2761,12 @@ function moveSwimming(dt,t,dx,dz,moving,mag){
  return swimPose(P.swimPhase,moving);
 }
 function update(dt,t){
- U.uT.value=t;if(P.acd>0)P.acd-=dt;
+ U.uT.value=t;if(P.acd>0)P.acd-=dt;updateDefense(dt);
  let ix=jx,iy=jy;if(keys.KeyW||keys.ArrowUp)iy+=1;if(keys.KeyS||keys.ArrowDown)iy-=1;if(keys.KeyA||keys.ArrowLeft)ix-=1;if(keys.KeyD||keys.ArrowRight)ix+=1;
  const mag=Math.min(1,Math.hypot(ix,iy));
  const fx=Math.sin(camYaw),fz=Math.cos(camYaw);let dx=fx*iy-fz*ix,dz=fz*iy+fx*ix;const dn=Math.hypot(dx,dz)||1;dx/=dn;dz/=dn;
  const moving=mode==='play'&&!P.sleep&&mag>.15;pMoving=moving;
- if(moving&&P.act&&P.act.k!=='nestdig'&&P.act.t>.25)P.act=null;
+ if(moving&&P.act&&P.act.k!=='nestdig'&&P.act.k!=='defend'&&P.act.t>.25)P.act=null;
  const gait=P.under?'walk':keys.KeyC||(jx||jy)&&mag<.5?'walk':keys.ShiftLeft||keys.ShiftRight?'run':P.gait;
  const busy=P.eat>0||(digHeld&&P.ground)||!!P.act;
  if(P.eat>0)P.eat-=dt;if(P.cd>0)P.cd-=dt;if(P.bcd>0)P.bcd-=dt;
@@ -2723,7 +2790,7 @@ function update(dt,t){
    if(fy!==null){P.ty=Math.atan2(dx,dz);P.wph+=dt*sp/(.32*S);pose=walkPose(P.wph);pose.ea=.7}}
   else P.tilt*=1-Math.min(1,dt*6);
  } else {
-  if(binkyReq&&P.ground&&P.bcd<=0&&mode==='play'&&!P.sleep){P.act=null;P.vy=5.2;P.spin=1;P.ground=false;P.airT=0;P.airDur=2*5.2/14;P.bcd=1.1;P.vx*=.5;P.vz*=.5;P.joy=Math.min(100,P.joy+5);P.energy=Math.max(0,P.energy-1.5);goal('binky');puff(P.x,P.y+.1,P.z,'#ffd166',6)}
+  if(binkyReq&&P.act?.k!=='defend'&&P.ground&&P.bcd<=0&&mode==='play'&&!P.sleep){P.act=null;P.vy=5.2;P.spin=1;P.ground=false;P.airT=0;P.airDur=2*5.2/14;P.bcd=1.1;P.vx*=.5;P.vz*=.5;P.joy=Math.min(100,P.joy+5);P.energy=Math.max(0,P.energy-1.5);goal('binky');puff(P.x,P.y+.1,P.z,'#ffd166',6)}
   if(P.ground){
    if(moving&&!busy&&gait==='walk'){const sp=.6*breed.speed*(.8+.25*S),nx=P.x+dx*sp*dt,nz=P.z+dz*sp*dt;
     moveBunny(nx,nz);P.ty=Math.atan2(dx,dz);const ow=P.wph;P.wph+=dt*sp/(.3*S);if(Math.floor(ow*2)!==Math.floor(P.wph*2))play('hop',P.x,P.z,.35,surfaceAt(P.x,P.z));P.walkT=(P.walkT||0)+dt;if(P.walkT>3)goal('walk');pose=walkPose(P.wph);P.vx=P.vz=0}
@@ -2837,7 +2904,7 @@ function npcUpdate(dt,t,gait,moving){
 function predUpdate(dt,t,cover){
  let chaser=null;
  for(const p of preds){const dx=P.x-p.x,dz=P.z-p.z,d=Math.hypot(dx,dz);const near=d<120;
-  if(!near&&p.st!=='chase'){p.m.root.visible=false;continue}
+  if(!near&&!['chase','windup','lunge'].includes(p.st)){p.m.root.visible=false;continue}
   if(p.kind==='fox'){if(dl>.7&&p.sleepDay&&p.st==='wander'){p.tgt={x:p.home.x,z:p.home.z};if(Math.hypot(p.x-p.home.x,p.z-p.home.z)<1.2)p.st='den'}if(p.st==='den'){p.m.root.visible=false;if(dl<.55)p.st='wander';continue}}
   p.m.root.visible=true;if(p.cool>0)p.cool-=dt;
   let det=({fox:dl<.5?20:13,dog:13,cat:9})[p.kind];if(cover)det*=.3;if(!pMoving)det*=.65;if(P.under||P.sleep||mode!=='play')det=0;
@@ -2850,13 +2917,58 @@ function predUpdate(dt,t,cover){
    const lim={fox:8,dog:99,cat:4}[p.kind];
    if(P.under){p.st='leave';p.t=0;p.cool=15;toast(`The ${p.kind} sniffs at your burrow but cannot reach you!`);goal('escape')}
    else if(p.seenT>2.2||p.t>lim||(p.bounds&&!inRect(P.x,P.z,p.bounds,3))){p.st='leave';p.t=0;p.cool=14;toast(p.bounds?`The ${p.kind} stops at the fence. You got away!`:`The ${p.kind} lost your trail. You got away!`);goal('escape')}
-   else if(!P.swimming&&d<.55+.3*S){caught(p,dx/(d||1),dz/(d||1))}}
+   else if(!P.swimming&&d<attackReach()+.75&&Math.abs(P.y-gH(p.x,p.z))<.65*S){p.attackChaseT=p.t;p.st='windup';p.t=0;sp=0;p.tgt=null}}
+  else if(p.st==='windup'||p.st==='lunge'){
+   chaser=p;p.t+=dt;
+   const facing=Math.atan2(dx,dz);
+   if(P.under||P.swimming||mode!=='play'){
+    p.st='leave';p.t=0;p.cool=12;p.tgt=null;chaser=null;
+    if(P.under)goal('escape');
+   }else if(p.st==='windup'){
+    p.yaw+=Math.atan2(Math.sin(facing-p.yaw),Math.cos(facing-p.yaw))*Math.min(1,dt*15);
+    if(p.t>=PREDATOR_WINDUP[p.kind]){
+     p.st='lunge';p.t=0;
+     p.tgt={x:p.x+Math.sin(facing)*2.1,z:p.z+Math.cos(facing)*2.1};
+    }
+   }else{
+    const aligned=d<.1||dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw)>.35*d;
+    const inHeight=Math.abs(P.y-gH(p.x,p.z))<.65*S;
+    if(aligned&&inHeight&&counterLunge(p,dx,dz,d))chaser=null;
+    else if(aligned&&inHeight&&d<=attackReach()){
+     caught(p,dx/(d||1),dz/(d||1));chaser=null;
+    }else if(p.t>.26){
+     p.st='chase';p.t=p.attackChaseT+PREDATOR_WINDUP[p.kind]+p.t;p.tgt=null;
+    }else sp={fox:6.3,dog:5.6,cat:6.8}[p.kind];
+   }
+  }
+  else if(p.st==='recoil'){
+   p.t+=dt;
+   if(p.t>.36){p.st='leave';p.t=0;p.cool=14;p.tgt=null}
+   else{
+    p.tgt={x:p.x+p.recoilX,z:p.z+p.recoilZ};sp=1.6*(1-p.t/.40);
+   }
+  }
   else if(p.st==='leave'){p.t+=dt;const aw=Math.hypot(dx,dz)||1;p.tgt={x:p.x-dx/aw*5,z:p.z-dz/aw*5};sp=2.5;if(p.t>3.5){p.st='wander';p.tgt=null}}
   if(p.tgt&&sp>0){const tx=p.tgt.x-p.x,tz=p.tgt.z-p.z,td=Math.hypot(tx,tz);if(td>.1){let nx=p.x+tx/td*sp*dt,nz=p.z+tz/td*sp*dt;if(p.bounds){nx=Math.max(p.bounds.x0,Math.min(p.bounds.x1,nx));nz=Math.max(p.bounds.z0,Math.min(p.bounds.z1,nz))}
     const size=p.m.o.s||1;
-    if(!isWater(nx,nz)&&!houseHit(nx,nz)&&shrubSpace(nx,nz,p.x,p.z,(p.kind==='cat'?.18:.31)*size)&&animalSpace(p,nx,gH(nx,nz),nz,(p.kind==='cat'?.18:.31)*size,(p.kind==='cat'?.30:.56)*size)){p.x=nx;p.z=nz}else if(p.st!=='chase')p.tgt=null;const ty=Math.atan2(tx,tz);p.yaw+=Math.atan2(Math.sin(ty-p.yaw),Math.cos(ty-p.yaw))*Math.min(1,dt*6)}}
-  const gait=sp>4?2:sp>0?1:0;p.ph+=dt*(gait===2?11:gait?6:0);p.m.root.position.set(p.x,gH(p.x,p.z),p.z);const[tp,tr]=slopeTilt(p.x,p.z,p.yaw);p.m.root.rotation.set(tp,p.yaw,tr);animatePredator(p.m,p.ph,gait,t,p.st)}
- if(chaser)msg(`A ${chaser.kind} is chasing you! Run to your burrow or dive into cover!`,'pred');else msg('','pred')}
+    if(!isWater(nx,nz)&&!houseHit(nx,nz)&&shrubSpace(nx,nz,p.x,p.z,(p.kind==='cat'?.18:.31)*size)&&animalSpace(p,nx,gH(nx,nz),nz,(p.kind==='cat'?.18:.31)*size,(p.kind==='cat'?.30:.56)*size)){p.x=nx;p.z=nz}else if(p.st!=='chase')p.tgt=null;const ty=Math.atan2(tx,tz);if(p.st!=='recoil')p.yaw+=Math.atan2(Math.sin(ty-p.yaw),Math.cos(ty-p.yaw))*Math.min(1,dt*6)}}
+  const gait=sp>4?2:sp>0?1:0;p.ph+=dt*(gait===2?11:gait?6:0);p.m.root.position.set(p.x,gH(p.x,p.z),p.z);const[tp,tr]=slopeTilt(p.x,p.z,p.yaw);
+  p.m.root.rotation.set(tp,p.yaw,tr);animatePredator(p.m,p.ph,gait,t,p.st);
+  if(p.st==='windup'){
+   const coil=ss(0,.30,p.t);
+   p.m.body.position.y-=p.m.o.h*.19*coil;
+   p.m.body.rotation.x+=.19*coil;p.m.head.rotation.x-=.12*coil;
+   p.m.legs.forEach((leg,i)=>{const bend=(i<2?1:-1)*.26*coil;leg[0].rotation.x-=bend*.5;leg[1].rotation.x+=bend;leg[2].rotation.x-=bend*.5});
+  }else if(p.st==='recoil'){
+   const flinch=1-ss(0,.36,p.t);
+   p.m.body.rotation.x-=.28*flinch;p.m.head.rotation.x-=.24*flinch;
+  }}
+ if(chaser){
+  const hint=counterCue(chaser)?`The ${chaser.kind} is lunging! Dodge or tap Defend (R).`:
+   chaser.st==='windup'?`The ${chaser.kind} is crouching to spring.`:
+   `A ${chaser.kind} is chasing you! Run for cover.`;
+  msg(hint,'pred');
+ }else msg('','pred')}
 function caught(p,ax,az){const dmg={fox:35,dog:15,cat:10}[p.kind];P.hp=Math.max(1,P.hp-dmg);P.joy=Math.max(0,P.joy-15);play('squeak',P.x,P.z,1);puff(P.x,P.y+.3,P.z,breed.belly,8);
  const[x,z]=findSpot(P.x+ax*2.5,P.z+az*2.5);P.x=x;P.z=z;P.y=gH(x,z);p.st='leave';p.t=0;p.cool=18;
  toast({fox:'Yikes! The fox nipped your tail. You wriggled free, but run home and rest!',dog:'The dog bowled you over with a big sniff. Hop out of the yard!',cat:'The cat batted you with its paw. Scram!'}[p.kind])}
@@ -3011,6 +3123,12 @@ function cam(dt){
 }
 function hud(dt){
  hudT-=dt;if(hudT<=0){hudT=.15;$('sF').style.width=P.food+'%';$('sW').style.width=P.water+'%';$('sE').style.width=P.energy+'%';$('sT').style.width=P.warm+'%';$('sH').style.width=P.joy+'%';$('sL').style.width=P.hp+'%';
+  const defend=$('bDef');
+  defend.hidden=!defenseAvailable();
+  defend.disabled=P.defenseCool>0||P.energy<DEFENSE_COST;
+  defend.classList.toggle('ready',!defend.disabled&&preds.some(p=>counterCue(p)&&Math.hypot(P.x-p.x,P.z-p.z)<attackReach()+1.1));
+  const defLabel=P.defenseCool>0?'Recovering':P.energy<DEFENSE_COST?'Too tired':'Defend';
+  if(defend.textContent!==defLabel)defend.textContent=defLabel;
   const b=$('bAct');if(P.under){const hl=inNest()?'Head out':'Make nest';if($('bHop').textContent!==hl)$('bHop').textContent=hl}const lab=!near?'Sniff':({eat:'Eat',drink:'Drink',in:'Go in',out:'Go out',sleep:'Sleep',leave:'Head out',sniff:'Say hi'})[near.k]||(near.n.friend?'Cuddle':'Nuzzle');if(b.textContent!==lab)b.textContent=lab;b.disabled=!near}
  mmT-=dt;if(mmT<=0&&mode==='play'){mmT=.2;drawMini()}
  tt-=dt;if(tt<=0){const el=$('toast');if(tq.length){el.textContent=tq.shift();el.classList.add('show');tt=3}else{el.classList.remove('show');tt=.2}}
