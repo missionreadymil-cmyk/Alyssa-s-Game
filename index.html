@@ -240,6 +240,8 @@ const sun=new THREE.DirectionalLight('#fff2d8',.9);sun.castShadow=true;
 sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:160});sun.shadow.bias=-.0008;
 scene.add(sun,sun.target);
 const glow=new THREE.PointLight('#ffd49a',0,4,2);scene.add(glow);
+const SURFACE_LAYER=0,BURROW_LAYER=1,surfaceSky=scene.background,burrowBackdrop=new THREE.Color('#21150e');
+hemi.layers.enable(BURROW_LAYER);glow.layers.enable(BURROW_LAYER);
 const U={uPlantContacts:{value:Array.from({length:12},()=>new THREE.Vector4())},uT:{value:0},uWind:{value:.35},uC:{value:new THREE.Vector2()},uP:{value:new THREE.Vector3(0,.3,0)},uMapO:{value:new THREE.Vector3(-64,-64,128)},uHole:{value:[new THREE.Vector3(9999,9999,.5),new THREE.Vector3(9999,9999,.5),new THREE.Vector3(9999,9999,.5)]}};
 const mc={};const M=c=>mc[c]||(mc[c]=new THREE.MeshLambertMaterial({color:c}));
 const SPH=new THREE.SphereGeometry(1,16,12),SPL=new THREE.SphereGeometry(1,8,6),CYL=new THREE.CylinderGeometry(1,1,1,7),CONE=new THREE.ConeGeometry(1,1,8),BLOB=new THREE.IcosahedronGeometry(1,1),BOX=new THREE.BoxGeometry(1,1,1);
@@ -1385,7 +1387,7 @@ function slopeTilt(x,z,yaw){const fx=Math.sin(yaw)*.25,fz=Math.cos(yaw)*.25;cons
 /* ============ player ============ */
 const P={x:0,z:0,y:0,vx:0,vz:0,vy:0,ground:true,yaw:0,ty:0,gait:'hop',cd:0,cdMax:.09,bcd:0,spin:0,eat:0,dig:0,under:null,sleep:false,act:null,idle:0,nextIdle:9,airT:0,airDur:.4,wph:0,tilt:0,pitch:0,roll2:0,food:85,water:85,energy:90,warm:80,joy:70,hp:100,acd:0,digDown:true,roll:0};
 let bun=null,S=1,pMoving=false;
-function setBreed(b){breed=b;S=b.size;if(bun)scene.remove(bun.root);bun=makeRabbit(b)}
+function setBreed(b){breed=b;S=b.size;if(bun)scene.remove(bun.root);bun=makeRabbit(b);bun.root.traverse(o=>o.layers.enable(BURROW_LAYER))}
 function hidden(){if(P.under)return true;if(P.swimming)return false;if(tallGrass(P.x,P.z)&&S<1.3)return true;if(inCorn(P.x,P.z))return true;const rd=Math.abs(P.x-rx(P.z));if(rd>4&&rd<9.5)return true;
  return forNear(P.x,P.z,ch=>{for(const c of ch.cov){const dx=P.x-c[0],dz=P.z-c[1];if(dx*dx+dz*dz<c[2]*c[2])return true}return false})}
 function inShrubCover(){
@@ -1405,7 +1407,7 @@ function spawnNpcs(){npcs=NAMES.map((name,i)=>{const w=WILD[i%4],b={...BREEDS[2]
 /* ============ particles ============ */
 const parts=[];
 function puff(x,y,z,color,n,fl=false){for(let i=0;i<n;i++){let p=parts.find(q=>q.life<=0);if(!p){if(parts.length>90)return;p={m:new THREE.Mesh(SPH,new THREE.MeshLambertMaterial({color})),life:0};scene.add(p.m);parts.push(p)}
- p.m.material.color.set(color);p.m.visible=true;p.m.position.set(x,y,z);p.m.scale.setScalar(R(.02,.045)*S);p.v=fl?[R(-.4,.4),R(.4,.9),R(-.4,.4)]:[R(-1,1),R(1,2.5),R(-1,1)];p.life=R(.6,1.1)*(fl?1.6:1);p.g=fl?-.6:6}}
+ p.m.layers.set(P.under?BURROW_LAYER:SURFACE_LAYER);p.m.material.color.set(color);p.m.visible=true;p.m.position.set(x,y,z);p.m.scale.setScalar(R(.02,.045)*S);p.v=fl?[R(-.4,.4),R(.4,.9),R(-.4,.4)]:[R(-1,1),R(1,2.5),R(-1,1)];p.life=R(.6,1.1)*(fl?1.6:1);p.g=fl?-.6:6}}
 
 /* ============ predators: foxes, dogs, cats ============ */
 function makeQuad(o){const root=new THREE.Group();root.rotation.order='YXZ';const b=new THREE.Group();b.position.y=o.h;root.add(b);root.scale.setScalar(o.s||1);
@@ -2077,9 +2079,9 @@ function burrowShell(volume,geometry){
  const mouth=new THREE.Vector4();
  material.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{uCavityA:{value:a},uCavityB:{value:b},uBurrowMouth:{value:mouth}});
-  shader.vertexShader='varying vec3 vBurrowPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-   '#include <begin_vertex>\nvBurrowPoint=(modelMatrix*vec4(position,1.0)).xyz;');
-  shader.fragmentShader=`varying vec3 vBurrowPoint;
+  shader.vertexShader='varying vec3 vBurrowPoint,vBurrowNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\nvBurrowPoint=(modelMatrix*vec4(position,1.0)).xyz;\nvBurrowNormal=normalize(mat3(modelMatrix)*normal);');
+  shader.fragmentShader=`varying vec3 vBurrowPoint,vBurrowNormal;
    uniform vec4 uCavityA[${BURROW_CUTS}],uCavityB[${BURROW_CUTS}],uBurrowMouth;
   `+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
    #include <clipping_planes_fragment>
@@ -2096,10 +2098,16 @@ function burrowShell(volume,geometry){
     }
     if(dot(p,p)<a.w*a.w) discard;
    }
+  `).replace('#include <map_fragment>',`
+   vec3 weights=pow(abs(normalize(vBurrowNormal)),vec3(4.0));
+   weights/=weights.x+weights.y+weights.z;
+   vec3 uvw=vBurrowPoint*2.8;
+   vec4 soil=texture2D(map,uvw.yz)*weights.x+texture2D(map,uvw.xz)*weights.y+texture2D(map,uvw.xy)*weights.z;
+   diffuseColor*=mapTexelToLinear(soil);
   `);
  };
  material.customProgramCacheKey=()=>'hop-burrow-union';
- const mesh=new THREE.Mesh(geometry,material);
+ const mesh=new THREE.Mesh(geometry,material);mesh.layers.set(BURROW_LAYER);
  volume.cutA=a;volume.cutB=b;volume.mouth=mouth;
  const from=volume.a||volume.c,to=volume.b||volume.c,r=volume.r;
  volume.bounds=new THREE.Box3().setFromPoints([from,to]).expandByScalar(r);
@@ -2156,7 +2164,9 @@ function makeNest(b,C,NR){const n={c:C.clone(),r:NR};b.nests.push(n);const ch=bu
  const BR=NR*.3,hay=new THREE.Mesh(SPH,M('#c9a85a'));hay.scale.set(BR,.05*S,BR);hay.position.set(C.x,fy,C.z);b.grp.add(hay);
  for(let i=0;i<18;i++){const a=i/18*6.283,r=new THREE.Mesh(SPH,M(i%3?'#c9a85a':'#b39550'));r.scale.set(BR*.32,.09*S,BR*.22);r.position.set(C.x+Math.cos(a)*BR,fy+.04*S,C.z+Math.sin(a)*BR);r.rotation.y=-a;b.grp.add(r)}
  for(let i=0;i<70;i++){const s=new THREE.Mesh(CYL,M(rnd()<.5?'#d9bd6a':'#b8984c'));const a=R(0,6.3),d=R(0,NR*.6);s.scale.set(.006*S,R(.15,.3)*S,.006*S);s.position.set(C.x+Math.cos(a)*d,fy+.05*S,C.z+Math.sin(a)*d);s.rotation.set(Math.PI/2+R(-.3,.3),R(0,6),0);b.grp.add(s)}
- for(let i=0;i<10;i++){const s=new THREE.Mesh(SPH,M(i%2?breed.belly:breed.fur));const a=R(0,6.3),d=R(0,BR*.8);s.scale.setScalar(R(.03,.05)*S);s.position.set(C.x+Math.cos(a)*d,fy+.05*S,C.z+Math.sin(a)*d);b.grp.add(s)}}
+ for(let i=0;i<10;i++){const s=new THREE.Mesh(SPH,M(i%2?breed.belly:breed.fur));const a=R(0,6.3),d=R(0,BR*.8);s.scale.setScalar(R(.03,.05)*S);s.position.set(C.x+Math.cos(a)*d,fy+.05*S,C.z+Math.sin(a)*d);b.grp.add(s)}
+ b.grp.traverse(o=>o.layers.set(BURROW_LAYER));
+}
 function segClosest(s,x,y,z){const ax=s.a.x,ay=s.a.y,az=s.a.z,bx=s.b.x-ax,by=s.b.y-ay,bz=s.b.z-az;let u=((x-ax)*bx+(y-ay)*by+(z-az)*bz)/Math.max(1e-8,bx*bx+by*by+bz*bz);u=Math.max(0,Math.min(1,u));
  const cx=ax+bx*u,cy=ay+by*u,cz=az+bz*u;return{d:Math.hypot(x-cx,y-cy,z-cz),x:cx,y:cy,z:cz,u}}
 function underFloor(start,x,z,y){
@@ -2373,7 +2383,7 @@ canvas.addEventListener('wheel',e=>{camDist=Math.max(1.2,Math.min(7,camDist+e.de
 function clampPitch(){camPitch=view===1?Math.max(-.7,Math.min(.9,camPitch)):Math.max(.02,Math.min(1.25,camPitch))}
 function toggleView(){view=view===3?1:3;camPitch=view===1?0:.32;$('bView').textContent=view===1?'3rd person':'1st person'}
 function sndBtn(){AU.on=!AU.on;auInit();$('bSnd').textContent=AU.on?'Sound on':'Sound off'}
-function setButtons(){const u=!!P.under;$('bRun').textContent=u?(P.digDown?'Dig: down':'Dig: level'):({walk:'Walk',hop:'Hop',run:'Run'})[P.gait];$('bRun').classList.toggle('on',!u&&P.gait!=='hop');
+function setButtons(){const u=!!P.under;$('bView').disabled=u;$('bView').textContent=u?'Burrow camera':view===1?'3rd person':'1st person';$('bRun').textContent=u?(P.digDown?'Dig: down':'Dig: level'):({walk:'Walk',hop:'Hop',run:'Run'})[P.gait];$('bRun').classList.toggle('on',!u&&P.gait!=='hop');
  $('bHop').textContent=u?'Make nest':'Binky';$('bDig').textContent=u?'Dig tunnel':'Dig';
  for(const id of ['bHop','bDig','bStr'])$(id).disabled=!!P.swimming;
  if(P.swimming)$('bRun').textContent='Swim';$('bRun').disabled=!!P.swimming}
@@ -2950,6 +2960,8 @@ function undergroundCamera(dt){
  camera.lookAt(look);
 }
 function cam(dt){
+ camera.layers.set(P.under?BURROW_LAYER:SURFACE_LAYER);
+ scene.background=P.under?burrowBackdrop:surfaceSky;
  const nearPlane=P.under?.012*S:.03;
  if(camera.near!==nearPlane){camera.near=nearPlane;camera.updateProjectionMatrix()}
  if(P.under){undergroundCamera(dt);return}
