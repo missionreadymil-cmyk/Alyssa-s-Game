@@ -2381,7 +2381,7 @@ canvas.addEventListener('pointermove',e=>{if(e.pointerId!==lookId||mode!=='play'
 const lookEnd=e=>{if(e.pointerId===lookId)lookId=null};canvas.addEventListener('pointerup',lookEnd);canvas.addEventListener('pointercancel',lookEnd);
 canvas.addEventListener('wheel',e=>{camDist=Math.max(1.2,Math.min(7,camDist+e.deltaY*.003))},{passive:true});
 function clampPitch(){camPitch=view===1?Math.max(-.7,Math.min(.9,camPitch)):Math.max(.02,Math.min(1.25,camPitch))}
-function toggleView(){view=view===3?1:3;camPitch=view===1?0:.32;$('bView').textContent=view===1?'3rd person':'1st person'}
+function toggleView(){if(P.under)return;view=view===3?1:3;camPitch=view===1?0:.32;$('bView').textContent=view===1?'3rd person':'1st person'}
 function sndBtn(){AU.on=!AU.on;auInit();$('bSnd').textContent=AU.on?'Sound on':'Sound off'}
 function setButtons(){const u=!!P.under;$('bView').disabled=u;$('bView').textContent=u?'Burrow camera':view===1?'3rd person':'1st person';$('bRun').textContent=u?(P.digDown?'Dig: down':'Dig: level'):({walk:'Walk',hop:'Hop',run:'Run'})[P.gait];$('bRun').classList.toggle('on',!u&&P.gait!=='hop');
  $('bHop').textContent=u?'Make nest':'Binky';$('bDig').textContent=u?'Dig tunnel':'Dig';
@@ -2602,7 +2602,7 @@ for(let i=0;i<14;i++){
 }
 function sky(dt){dayT+=dt/DAY*(P.sleep?6:1);if(dayT>=1){dayT-=1;dayN++;preds.forEach(p=>p.sleepDay=rnd()<.6)}
  const sh=-Math.cos(dayT*Math.PI*2);dl=ss(-.18,.3,sh);const dusk=Math.max(0,1-Math.abs(sh)/.3)*(dl>.05?1:0);
- cTmp.copy(cNight).lerp(cDay,dl).lerp(cDusk,dusk*.55*(1-W.cloud*.7)).lerp(cGrey,W.cloud*.6*dl);if(W.flash>.3)cTmp.lerp(cW,W.flash*.5);scene.background.copy(cTmp);scene.fog.color.copy(cTmp);
+ cTmp.copy(cNight).lerp(cDay,dl).lerp(cDusk,dusk*.55*(1-W.cloud*.7)).lerp(cGrey,W.cloud*.6*dl);if(W.flash>.3)cTmp.lerp(cW,W.flash*.5);surfaceSky.copy(cTmp);scene.fog.color.copy(cTmp);
  scene.fog.near=60*(1-W.rain*.6);scene.fog.far=200*(1-W.rain*.45);
  const ug=P.under?.35:1;sun.intensity=(.05+.9*dl)*(1-W.cloud*.65)*ug;hemi.intensity=((.22+.45*dl)*(1-W.cloud*.2)+W.flash*.8)*(P.under?.3:1);sun.color.set(dusk>.3?'#ffc999':'#fff2d8');hemi.color.copy(cTmp).lerp(cW,.5);
  glow.intensity=P.under?1.25:0;glow.distance=(inNest()?7:4)*S;glow.position.set(P.x,P.y+.5*S,P.z);
@@ -2912,6 +2912,29 @@ function hawkUpdate(dt,t,cover){
 
 /* ============ camera + hud ============ */
 const cpos=new THREE.Vector3(),look=new THREE.Vector3(),tv=new THREE.Vector3();let hudT=0,mmT=0;
+// In tight passages the camera replaces the full rabbit with its digging paws.
+const tunnelPaws=new THREE.Group();
+tunnelPaws.visible=false;camera.add(tunnelPaws);scene.add(camera);
+const tunnelPawFur=new THREE.MeshLambertMaterial();
+const tunnelPawTips=new THREE.MeshLambertMaterial({color:'#a48065'});
+const diggingPaws=[-1,1].map(side=>{
+ const paw=new THREE.Group();
+ const shape=(material,x,y,z,sx,sy,sz)=>{
+  const m=new THREE.Mesh(SPH,material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);
+  m.layers.set(BURROW_LAYER);paw.add(m);
+ };
+ shape(tunnelPawFur,0,0,0,.028,.024,.055);
+ for(let i=-1;i<=1;i++)shape(tunnelPawTips,i*.013,-.003,-.048+Math.abs(i)*.004,.006,.008,.016);
+ tunnelPaws.add(paw);return {side,paw};
+});
+function showDiggingPaws(){
+ tunnelPaws.visible=true;tunnelPaws.scale.setScalar(S);tunnelPawFur.color.set(breed.fur);
+ for(const {side,paw} of diggingPaws){
+  const stroke=Math.sin(performance.now()*.020+(side>0?Math.PI:0));
+  paw.position.set(side*.086,-.107+stroke*.018,-.21-stroke*.031);
+  paw.rotation.set(stroke*.26,side*.10,side*-.14);
+ }
+}
 const tunnelEye=new THREE.Vector3(),tunnelProbe=new THREE.Vector3(),tunnelAim=new THREE.Vector3();
 function sightInside(a,b){
  const steps=Math.max(1,Math.ceil(a.distanceTo(b)/(.095*S)));
@@ -2954,12 +2977,15 @@ function undergroundCamera(dt){
    if(score>best){best=score;tunnelAim.copy(path)}
   }
  }
- if(P.dig>0||(P.act&&P.act.k==='nestdig'))tunnelAim.copy(dirV(P.yaw,P.digDown?-.20:0));
+ if(P.dig>0||(P.act&&P.act.k==='nestdig')){
+  tunnelAim.copy(dirV(P.yaw,P.digDown?-.20:0));showDiggingPaws();
+ }
  else if(nest)tunnelAim.copy(dirV(yaw,Math.max(-.24,Math.min(.24,camPitch))));
  look.copy(eye).add(tunnelAim);
  camera.lookAt(look);
 }
 function cam(dt){
+ tunnelPaws.visible=false;
  camera.layers.set(P.under?BURROW_LAYER:SURFACE_LAYER);
  scene.background=P.under?burrowBackdrop:surfaceSky;
  const nearPlane=P.under?.012*S:.03;
