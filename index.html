@@ -1343,7 +1343,9 @@ function walkPose(w){const q=lerpP(SIT,SIT,0),T=6.2832;
  }
  q.y=.012+.012*hl;q.p=.08;q.rb=-.04-.05*hl;q.sx=.012*hs;return q}
 function digPose(t){const q=lerpP(SIT,SIT,0),s=Math.sin(t*22),k=Math.max(0,Math.sin(t*5));q.fl=[-.65+s*.45,-.5+s*.3,-1.2];q.fr=[-.65-s*.45,-.5-s*.3,-1.2];
- q.hl=[-.6+k*.9,.6+k*.6,-1.4+k*2.4];q.hr=q.hl.slice();q.p=.28;q.y=-.01;q.hd=.35;q.rb=.1*k;return q}
+ q.hl=[-.6+k*.9,.6+k*.6,-1.4+k*2.4];q.hr=q.hl.slice();q.p=.28;q.y=-.01;q.hd=.35;q.rb=.1*k;
+ if(P.under){q.fl=[-.46+s*.24,-.42+s*.16,-1.05];q.fr=[-.46-s*.24,-.42-s*.16,-1.05];q.hl=[-.53,.63,-1.22+k*.24];q.hr=q.hl.slice();q.p=.14;q.y=-.045;q.ea=1;q.rb=.035*k}
+ return q}
 const bump=(u,a,b)=>u<a||u>b?0:Math.sin((u-a)/(b-a)*Math.PI);
 const ACTDUR={stretch:4.3,yawn:2.2,groom:3.1,peri:2.6,sleep:1e9,nestdig:2.6,drink:2.2};
 function actPose(A,t){const u=A.t;let q;
@@ -2058,38 +2060,178 @@ function skyCritters(dt,t){
 /* ============ burrows: entrance hole, tunnels, nests ============ */
 const burrows=[];const UP=new THREE.Vector3(0,1,0);
 const dirV=(yaw,p)=>new THREE.Vector3(Math.sin(yaw)*Math.cos(p),Math.sin(p),Math.cos(yaw)*Math.cos(p));
-function addSeg(b,a,bp){const s={a:a.clone(),b:bp.clone()};b.segs.push(s);const L=a.distanceTo(bp),TR=b.TR;
- const cyl=new THREE.Mesh(new THREE.CylinderGeometry(TR,TR,L,14,1,true),dirtIn);cyl.position.copy(a).add(bp).multiplyScalar(.5);cyl.quaternion.setFromUnitVectors(UP,bp.clone().sub(a).normalize());b.grp.add(cyl);
- const j=new THREE.Mesh(SPH,dirtIn);j.scale.setScalar(TR);j.position.copy(bp);b.grp.add(j);
- if(rnd()<.6){const r=new THREE.Mesh(CYL,M('#8a6a48'));r.scale.set(.008*S,TR*1.7,.008*S);r.position.copy(cyl.position).add(new THREE.Vector3(0,TR*.75,0));r.rotation.set(R(-.4,.4),R(0,6),Math.PI/2+R(-.3,.3));b.grp.add(r)}
- if(rnd()<.5){const st=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),M('#9a948a'));st.scale.setScalar(R(.025,.05)*S);st.position.copy(cyl.position).add(new THREE.Vector3(R(-.5,.5)*TR,-TR*.85,R(-.5,.5)*TR));b.grp.add(st)}}
+function burrowNetwork(start){
+ const connected=new Set([start]);
+ for(const b of connected)for(const other of b.links)connected.add(other);
+ return connected;
+}
+function showBurrows(start){
+ const connected=start?burrowNetwork(start):new Set();
+ for(const b of burrows){b.grp.visible=connected.has(b);b.cover.visible=!b.grp.visible}
+}
+// Carve the union of the cavities. The overlapping pieces of each shell are
+// discarded so the player sees through bends, chambers and connected entrances.
+const BURROW_CUTS=16;
+function burrowShell(volume,geometry){
+ const material=dirtIn.clone(),a=Array.from({length:BURROW_CUTS},()=>new THREE.Vector4()),b=a.map(()=>new THREE.Vector4());
+ const mouth=new THREE.Vector4();
+ material.onBeforeCompile=shader=>{
+  Object.assign(shader.uniforms,{uCavityA:{value:a},uCavityB:{value:b},uBurrowMouth:{value:mouth}});
+  shader.vertexShader='varying vec3 vBurrowPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\nvBurrowPoint=(modelMatrix*vec4(position,1.0)).xyz;');
+  shader.fragmentShader=`varying vec3 vBurrowPoint;
+   uniform vec4 uCavityA[${BURROW_CUTS}],uCavityB[${BURROW_CUTS}],uBurrowMouth;
+  `+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   #include <clipping_planes_fragment>
+   if(dot(uBurrowMouth.xyz,vBurrowPoint)<uBurrowMouth.w) discard;
+   for(int i=0;i<${BURROW_CUTS};i++){
+    vec4 a=uCavityA[i],b=uCavityB[i];
+    if(a.w<=0.0) break;
+    vec3 p=vBurrowPoint-a.xyz;
+    if(b.w>0.0){
+     p.y/=0.55;
+    }else{
+     vec3 axis=b.xyz-a.xyz;
+     p-=axis*clamp(dot(p,axis)/max(dot(axis,axis),0.00001),0.0,1.0);
+    }
+    if(dot(p,p)<a.w*a.w) discard;
+   }
+  `);
+ };
+ material.customProgramCacheKey=()=>'hop-burrow-union';
+ const mesh=new THREE.Mesh(geometry,material);
+ volume.cutA=a;volume.cutB=b;volume.mouth=mouth;
+ const from=volume.a||volume.c,to=volume.b||volume.c,r=volume.r;
+ volume.bounds=new THREE.Box3().setFromPoints([from,to]).expandByScalar(r);
+ volume.mid=from.clone().lerp(to,.5);
+ return mesh;
+}
+function refreshBurrowShells(start){
+ const volumes=Array.from(burrowNetwork(start)).flatMap(b=>[...b.segs,...b.nests]);
+ for(const v of volumes){
+  const overlaps=volumes.filter(o=>o!==v&&v.bounds.intersectsBox(o.bounds))
+   .sort((a,b)=>a.mid.distanceToSquared(v.mid)-b.mid.distanceToSquared(v.mid));
+  for(let i=0;i<BURROW_CUTS;i++){
+   const o=overlaps[i];
+   if(!o){v.cutA[i].set(0,0,0,0);continue}
+   const a=o.a||o.c,b=o.b||o.c;
+   v.cutA[i].set(a.x,a.y,a.z,o.r*.982);
+   v.cutB[i].set(b.x,b.y,b.z,o.c?1:0);
+  }
+ }
+}
+function addSeg(b,a,end,entrance=false){
+ const s={a:a.clone(),b:end.clone(),r:b.TR};
+ const axis=end.clone().sub(a),length=axis.length();
+ if(length<.02)return;
+ b.segs.push(s);
+ const profile=[];
+ for(let i=0;i<=8;i++){
+  const angle=-Math.PI/2+i*Math.PI/16;
+  profile.push(new THREE.Vector2(s.r*Math.cos(angle),-length/2+s.r*Math.sin(angle)));
+ }
+ for(let i=0;i<=8;i++){
+  const angle=i*Math.PI/16;
+  profile.push(new THREE.Vector2(s.r*Math.cos(angle),length/2+s.r*Math.sin(angle)));
+ }
+ const mesh=burrowShell(s,new THREE.LatheGeometry(profile,32));
+ mesh.position.copy(s.mid);
+ mesh.quaternion.setFromUnitVectors(UP,axis.normalize());
+ if(entrance)s.mouth.set(axis.x,axis.y,axis.z,axis.dot(a));
+ b.grp.add(mesh);
+ refreshBurrowShells(b);
+}
 function makeBurrow(){const yaw=P.yaw,f=dirV(yaw,0),TR=.27*S;
  const E=new THREE.Vector3(P.x+f.x*.35*S,0,P.z+f.z*.35*S);E.y=Hm(E.x,E.z);
- const b={E,yaw,TR,segs:[],nests:[],grp:new THREE.Group(),surf:new THREE.Group()};b.grp.visible=false;
- const A=E.clone().add(new THREE.Vector3(0,-TR*.55,0)),B=A.clone().add(dirV(yaw,-.38).multiplyScalar(1.25*S));addSeg(b,A,B);
- const mouth=new THREE.Mesh(new THREE.CircleGeometry(TR*.95,20),new THREE.MeshBasicMaterial({color:'#fff3d6',transparent:true,opacity:.75,fog:false,side:THREE.DoubleSide}));mouth.position.copy(A).add(dirV(yaw,-.38).multiplyScalar(.02));mouth.lookAt(A.clone().add(dirV(yaw,-.38)));b.grp.add(mouth);
- const hole=new THREE.Mesh(new THREE.CircleGeometry(1,24),new THREE.MeshBasicMaterial({color:'#160d06',polygonOffset:true,polygonOffsetFactor:-2}));hole.rotation.x=-Math.PI/2;hole.scale.set(TR*1.05,TR*1.35,1);hole.position.set(E.x,E.y+.015,E.z);hole.rotation.z=yaw;b.surf.add(hole);
+ const b={E,yaw,TR,segs:[],nests:[],links:new Set(),grp:new THREE.Group(),surf:new THREE.Group()};b.grp.visible=false;
+ const A=E.clone().add(new THREE.Vector3(0,-TR*.55,0)),B=A.clone().add(dirV(yaw,-.38).multiplyScalar(1.25*S));addSeg(b,A,B,true);
+ const hole=new THREE.Mesh(new THREE.CircleGeometry(1,24),new THREE.MeshBasicMaterial({color:'#160d06',polygonOffset:true,polygonOffsetFactor:-2}));hole.rotation.x=-Math.PI/2;hole.scale.set(TR*1.05,TR*1.35,1);hole.position.set(E.x,E.y+.015,E.z);hole.rotation.z=yaw;b.cover=hole;b.surf.add(hole);
  for(let i=0;i<7;i++){const a=yaw+R(-1.1,1.1),d=R(.25,.5)*S,c=new THREE.Mesh(SPH,dirtOut);c.scale.set(R(.08,.16)*S,R(.04,.08)*S,R(.08,.16)*S);c.position.set(E.x+Math.sin(a)*d,E.y+.02,E.z+Math.cos(a)*d);c.receiveShadow=true;b.surf.add(c)}
  const sp=new THREE.Mesh(SPH,dirtOut);sp.scale.set(.75*S,.16*S,.6*S);sp.position.set(E.x-f.x*.7*S,E.y,E.z-f.z*.7*S);sp.rotation.y=yaw;sp.receiveShadow=true;sp.castShadow=true;b.surf.add(sp);
  scene.add(b.grp,b.surf);burrows.push(b);
- if(burrows.length>3){const o=burrows.shift();scene.remove(o.grp,o.surf)}
  burrows.forEach((q,i)=>U.uHole.value[i].set(q.E.x,q.E.z,q.TR*2.4));for(let i=burrows.length;i<3;i++)U.uHole.value[i].set(9999,9999,.5);return b}
 function nestFloor(n){return n.c.y-n.r*.42}
-function makeNest(b,C,NR){const n={c:C.clone(),r:NR};b.nests.push(n);const ch=new THREE.Mesh(SPH,dirtIn);ch.scale.set(NR,NR*.55,NR);ch.position.copy(C);b.grp.add(ch);
- const fy=nestFloor(n),fl=new THREE.Mesh(new THREE.CircleGeometry(NR*.66,32),new THREE.MeshLambertMaterial({map:dirtTex,color:'#9a7a5a'}));fl.rotation.x=-Math.PI/2;fl.position.set(C.x,fy-.01,C.z);b.grp.add(fl);
+function makeNest(b,C,NR){const n={c:C.clone(),r:NR};b.nests.push(n);const ch=burrowShell(n,SPH);ch.scale.set(NR,NR*.55,NR);ch.position.copy(C);b.grp.add(ch);refreshBurrowShells(b);
+ const fy=nestFloor(n),fl=new THREE.Mesh(new THREE.CircleGeometry(NR*.63,32),new THREE.MeshLambertMaterial({map:dirtTex,color:'#9a7a5a'}));fl.rotation.x=-Math.PI/2;fl.position.set(C.x,fy-.01,C.z);b.grp.add(fl);
  const BR=NR*.3,hay=new THREE.Mesh(SPH,M('#c9a85a'));hay.scale.set(BR,.05*S,BR);hay.position.set(C.x,fy,C.z);b.grp.add(hay);
  for(let i=0;i<18;i++){const a=i/18*6.283,r=new THREE.Mesh(SPH,M(i%3?'#c9a85a':'#b39550'));r.scale.set(BR*.32,.09*S,BR*.22);r.position.set(C.x+Math.cos(a)*BR,fy+.04*S,C.z+Math.sin(a)*BR);r.rotation.y=-a;b.grp.add(r)}
  for(let i=0;i<70;i++){const s=new THREE.Mesh(CYL,M(rnd()<.5?'#d9bd6a':'#b8984c'));const a=R(0,6.3),d=R(0,NR*.6);s.scale.set(.006*S,R(.15,.3)*S,.006*S);s.position.set(C.x+Math.cos(a)*d,fy+.05*S,C.z+Math.sin(a)*d);s.rotation.set(Math.PI/2+R(-.3,.3),R(0,6),0);b.grp.add(s)}
  for(let i=0;i<10;i++){const s=new THREE.Mesh(SPH,M(i%2?breed.belly:breed.fur));const a=R(0,6.3),d=R(0,BR*.8);s.scale.setScalar(R(.03,.05)*S);s.position.set(C.x+Math.cos(a)*d,fy+.05*S,C.z+Math.sin(a)*d);b.grp.add(s)}}
-function segClosest(s,x,y,z){const ax=s.a.x,ay=s.a.y,az=s.a.z,bx=s.b.x-ax,by=s.b.y-ay,bz=s.b.z-az;let u=((x-ax)*bx+(y-ay)*by+(z-az)*bz)/(bx*bx+by*by+bz*bz);u=Math.max(0,Math.min(1,u));
- const cx=ax+bx*u,cy=ay+by*u,cz=az+bz*u;return{d:Math.hypot(x-cx,y-cy,z-cz),y:cy,u}}
-function underFloor(b,x,z,y){let best=null,bd=1e9;const qy=y+b.TR*.8;
- for(const s of b.segs){const c=segClosest(s,x,qy,z);if(c.d<b.TR*.62){const fy=c.y-b.TR*.8,dy=Math.abs(fy-y);if(dy<bd){bd=dy;best=fy}}}
- for(const n of b.nests){const dh=Math.hypot(x-n.c.x,z-n.c.z),fy=nestFloor(n);if(dh<n.r*.6&&Math.abs(fy-y)<.45*S){const dy=Math.abs(fy-y);if(dy<bd){bd=dy;best=fy}}}
- return best}
-function insideTunnel(b,v){for(const s of b.segs)if(segClosest(s,v.x,v.y,v.z).d<b.TR*.82)return true;for(const n of b.nests)if(Math.hypot((v.x-n.c.x)/n.r,(v.y-n.c.y)/(n.r*.55),(v.z-n.c.z)/n.r)<.88)return true;return false}
-function inNest(){if(!P.under)return null;for(const n of P.under.nests)if(Math.hypot(P.x-n.c.x,P.z-n.c.z)<n.r*.6&&Math.abs(P.y-nestFloor(n))<.3*S)return n;return null}
-function atMouth(){const s=P.under.segs[0];return Math.hypot(P.x-s.a.x,P.z-s.a.z)<.5*S&&s.a.y-P.y<P.under.TR*1.6}
+function segClosest(s,x,y,z){const ax=s.a.x,ay=s.a.y,az=s.a.z,bx=s.b.x-ax,by=s.b.y-ay,bz=s.b.z-az;let u=((x-ax)*bx+(y-ay)*by+(z-az)*bz)/Math.max(1e-8,bx*bx+by*by+bz*bz);u=Math.max(0,Math.min(1,u));
+ const cx=ax+bx*u,cy=ay+by*u,cz=az+bz*u;return{d:Math.hypot(x-cx,y-cy,z-cz),x:cx,y:cy,z:cz,u}}
+function underFloor(start,x,z,y){
+ let best=null,bd=Infinity;
+ for(const b of burrowNetwork(start)){
+  for(const s of b.segs){
+   const c=segClosest(s,x,y+s.r*.8,z),fy=c.y-s.r*.8,dy=Math.abs(fy-y);
+   if(c.d<s.r*.53&&dy<bd){bd=dy;best=fy}
+  }
+  for(const n of b.nests){
+   const fy=nestFloor(n),dy=Math.abs(fy-y);
+   if(Math.hypot(x-n.c.x,z-n.c.z)<n.r*.54&&dy<Math.min(.30*S,bd)){bd=dy;best=fy}
+  }
+ }
+ return best;
+}
+function insideTunnel(start,v){
+ for(const b of burrowNetwork(start)){
+  for(const s of b.segs)if(segClosest(s,v.x,v.y,v.z).d<s.r*.83)return true;
+  for(const n of b.nests)if(Math.hypot((v.x-n.c.x)/n.r,(v.y-n.c.y)/(n.r*.55),(v.z-n.c.z)/n.r)<.91)return true;
+ }
+ return false;
+}
+function inNest(){
+ if(!P.under)return null;
+ for(const b of burrowNetwork(P.under))for(const n of b.nests){
+  if(Math.hypot(P.x-n.c.x,P.z-n.c.z)<n.r*.54&&Math.abs(P.y-nestFloor(n))<.27*S)return n;
+ }
+ return null;
+}
+function nearestMouth(requireReach){
+ let best=null,dist=Infinity;
+ for(const b of burrowNetwork(P.under)){
+  const {a}=b.segs[0],horizontal=Math.hypot(P.x-a.x,P.z-a.z),vertical=Math.abs(a.y-P.y);
+  if(requireReach&&(horizontal>.54*S||vertical>b.TR*1.6))continue;
+  const d=Math.hypot(horizontal,vertical);
+  if(d<dist){best=b;dist=d}
+ }
+ return best;
+}
+function canJoinThrough(a,end){
+ if(canDigUnder(end))return false;
+ const p=a.clone();
+ for(let i=1;i<5;i++)if(canDigUnder(p.copy(a).lerp(end,i/5)))return false;
+ return true;
+}
+function tunnelConnection(owner,a,end){
+ const connected=burrowNetwork(owner),probe=a.clone();
+ let result=null,best=Infinity;
+ for(const b of burrows){
+  if(connected.has(b))continue;
+  for(const s of b.segs){
+   for(let i=2;i<=8;i++){
+    probe.copy(a).lerp(end,i/8);
+    const c=segClosest(s,probe.x,probe.y,probe.z);
+    if(c.d>=Math.min(owner.TR,s.r)*1.15||c.d>=best)continue;
+    const point=new THREE.Vector3(c.x,c.y,c.z);
+    if(point.distanceTo(a)<.12*S||!canJoinThrough(a,point))continue;
+    best=c.d;result={b,point};
+   }
+  }
+  for(const n of b.nests){
+   for(let i=2;i<=8;i++){
+    probe.copy(a).lerp(end,i/8);
+    if(Math.hypot((probe.x-n.c.x)/n.r,(probe.y-n.c.y)/(n.r*.55),(probe.z-n.c.z)/n.r)>.72)continue;
+    const point=probe.clone();
+    point.y=nestFloor(n)+owner.TR*.8;
+    const d=point.distanceTo(probe);
+    if(d<best&&canJoinThrough(a,point)){best=d;result={b,point}}
+    break;
+   }
+  }
+ }
+ return result;
+}
 
 /* ============ weather ============ */
 const WX={clear:{rain:0,cloud:.05,wind:.3,name:'Sunny'},breezy:{rain:0,cloud:.2,wind:.85,name:'Windy'},cloudy:{rain:0,cloud:.65,wind:.5,name:'Cloudy'},rain:{rain:.7,cloud:.9,wind:.6,name:'Rainy'},storm:{rain:1,cloud:1,wind:1,name:'Stormy'}};
@@ -2248,7 +2390,7 @@ let near=null;
 function waterAhead(){for(const d of[.45,.8,1.1]){const x=P.x+Math.sin(P.yaw)*d*S,z=P.z+Math.cos(P.yaw)*d*S;if(isWater(x,z))return true}return pondD(P.x,P.z)<PR+.6||Math.abs(P.x-rx(P.z))<5.2}
 function findNear(){
  if(P.swimming)return null;
- if(P.under){if(atMouth())return{k:'out'};if(inNest())return{k:'sleep'};return{k:'leave'}}
+ if(P.under){const exit=nearestMouth(true);if(exit)return{k:'out',b:exit};if(inNest())return{k:'sleep'};return{k:'leave'}}
  let best=null,bd=1e9;const reach=.55*S+.45;
  forNear(P.x,P.z,ch=>{for(const f of ch.foods){if(!f.on||f.i<0)continue;const d=Math.hypot(f.x-P.x,f.z-P.z);if(d<reach&&d<bd){bd=d;best={k:'eat',f}}}return false});
  for(const n of npcs){if(!n.r.root.visible)continue;const d=Math.hypot(n.x-P.x,n.z-P.z);if(d<.7*S+.9&&d<bd){bd=d;best={k:'nuz',n}}}
@@ -2264,16 +2406,16 @@ function doAction(){if(mode!=='play'||P.sleep||P.swimming||!near||P.acd>0)return
   if(n.friend){toast(`${n.name} loves cuddles.`);return}n.fr++;n.tgt=null;n.tm=2;
   if(n.fr>=3){n.friend=true;goal('friend');toast(`${n.name} is your friend now! They will follow you.`)}else toast(`${n.name} sniffs you back. (${n.fr}/3)`)}
  else if(near.k==='in')goUnder(near.b);
- else if(near.k==='out')goOut();
+ else if(near.k==='out')goOut(near.b);
  else if(near.k==='sleep')sleep();
  else if(near.k==='leave')headOut();
  else if(near.k==='sniff'){const c=near.c;toast(FACTS[c.type]);P.joy=Math.min(100,P.joy+3);if(CSND[c.type])play(CSND[c.type],c.x,c.z,1.2);c.st=c.st==='dead'?'dead':'idle';c.t=3;if(!met.has(c.type)){met.add(c.type);goal('animals')}}}
 function headOut(){if(!P.under)return;P.sleep&&wake();const f=$('fade');f.style.opacity=1;setTimeout(()=>{if(P.under)goOut();toast(`${name} scampers up the tunnel and pops out of the burrow.`);f.style.opacity=0},420)}
-function goUnder(b){const s=b.segs[0],d=s.b.clone().sub(s.a).normalize();P.under=b;b.grp.visible=true;P.x=s.a.x+d.x*.4*S;P.z=s.a.z+d.z*.4*S;P.y=underFloor(b,P.x,P.z,s.a.y+d.y*.4*S-b.TR*.8)??(s.a.y-b.TR*.8);
+function goUnder(b){const s=b.segs[0],d=s.b.clone().sub(s.a).normalize();P.under=b;showBurrows(b);P.dig=0;P.x=s.a.x+d.x*.4*S;P.z=s.a.z+d.z*.4*S;P.y=underFloor(b,P.x,P.z,s.a.y+d.y*.4*S-b.TR*.8)??(s.a.y-b.TR*.8);
  P.yaw=P.ty=b.yaw;camYaw=b.yaw;P.ground=true;P.vy=0;setButtons();msg('','hawk');
  if(HK.st==='circle'||HK.st==='dive'){HK.st='leave';HK.t=4;goal('hawk');toast('The bird gave up. Safe in your tunnel!')}
- if(!b.nests.length)toast(P.under.segs.length<3?'Hold Dig tunnel to dig deeper. Real burrows slope gently down.':'Dig a little deeper, then tap Make nest.')}
-function goOut(){const b=P.under;P.glide=null;b.grp.visible=false;const f=dirV(b.yaw,0);P.under=null;P.x=b.E.x-f.x*.25*S;P.z=b.E.z-f.z*.25*S;P.y=gH(P.x,P.z);P.yaw=P.ty=b.yaw+Math.PI;camYaw=P.yaw;P.tilt=0;setButtons()}
+ if(!inNest()&&!b.nests.length)toast(P.under.segs.length<3?'Hold Dig tunnel to dig deeper. Real burrows slope gently down.':'Dig a little deeper, then tap Make nest.')}
+function goOut(b=nearestMouth(false)){P.glide=null;P.dig=0;showBurrows(null);const f=dirV(b.yaw,0);P.under=null;P.x=b.E.x-f.x*.25*S;P.z=b.E.z-f.z*.25*S;P.y=gH(P.x,P.z);P.yaw=P.ty=b.yaw+Math.PI;camYaw=P.yaw;P.tilt=0;setButtons()}
 function sleep(){P.sleep=true;startAct('yawn');document.body.classList.add('sleeping');$('den').classList.add('open');P.denT=0;
  const fr=npcs.filter(n=>n.friend).map(n=>n.name);$('denTxt').textContent=(fr.length?`${fr.join(' and ')} ${fr.length>1?'are':'is'} keeping watch by the entrance. `:'')+'Energy, warmth and health fill up while you sleep, and time passes faster.'}
 function wake(){P.sleep=false;document.body.classList.remove('sleeping');$('den').classList.remove('open');startAct('stretch');toast(`${name} wakes up with a big yawn and stretch.`)}
@@ -2285,7 +2427,7 @@ function nestBtn(){if(!P.under||P.glide||P.act&&P.act.k==='nestdig')return;const
  if(C.y+NR*.55>H(C.x,C.z)-.12){toast('Too close to the surface here. Dig down a bit more.');return}
  for(const n of b.nests)if(n.c.distanceTo(C)<NR*2.1){toast('Too close to your other nest.');return}
  startAct('nestdig');P.nestC=C;P.nestR=NR}
-function canDigSurface(){if(pondD(P.x,P.z)<16||Math.abs(P.x-rx(P.z))<11)return 'Too wet to dig here.';if(nearHouse(P.x,P.z,3))return 'Too close to the house.';if(onRoad(P.x,P.z))return 'You cannot dig through the road!';if(Math.max(Math.abs(P.x),Math.abs(P.z))>460)return 'Too rocky to dig here.';
+function canDigSurface(){if(burrows.length>=3)return 'All three entrances are in use. Extend a tunnel from an existing entrance.';if(pondD(P.x,P.z)<16||Math.abs(P.x-rx(P.z))<11)return 'Too wet to dig here.';if(nearHouse(P.x,P.z,3))return 'Too close to the house.';if(onRoad(P.x,P.z))return 'You cannot dig through the road!';if(Math.max(Math.abs(P.x),Math.abs(P.z))>460)return 'Too rocky to dig here.';
  for(const b of burrows)if(Math.hypot(b.E.x-P.x,b.E.z-P.z)<3)return 'You already have a burrow right here.';return ''}
 function canDigUnder(B){const b=P.under,h=H(B.x,B.z);if(b.segs.length>=40)return 'This burrow is big enough!';if(pondD(B.x,B.z)<17||Math.abs(B.x-rx(B.z))<12)return 'The dirt is too wet that way.';if(houseHit(B.x,B.z)||onRoad(B.x,B.z))return 'Something hard is in the way.';
  if(B.y>h-b.TR*1.7)return 'Too close to the surface. Switch to Dig: down.';if(B.y<h-3)return 'The soil is too hard this deep.';return ''}
@@ -2559,11 +2701,16 @@ function update(dt,t){
  }else if(P.under){
   if(P.glide){const gx=P.glide.x-P.x,gy=P.glide.y-P.y,gz=P.glide.z-P.z,gd=Math.hypot(gx,gy,gz),st=Math.min(gd,dt*.9*S);
    if(gd<.02)P.glide=null;else{P.x+=gx/gd*st;P.y+=gy/gd*st;P.z+=gz/gd*st;P.tilt+=(Math.atan2(-gy,Math.hypot(gx,gz))-P.tilt)*Math.min(1,dt*8);P.wph+=dt*2.6;pose=walkPose(P.wph);pose.ea=.7}}
-  else if(moving&&!busy){const sp=.85*breed.speed*(.8+.25*S),nx=P.x+dx*sp*dt,nz=P.z+dz*sp*dt;let fy=underFloor(P.under,nx,nz,P.y);
-   if(fy!==null){const oy=P.y;P.x=nx;P.z=nz;P.y+=(fy-P.y)*Math.min(1,dt*14);P.tilt+=(Math.atan2(-(P.y-oy),sp*dt)-P.tilt)*Math.min(1,dt*8);P.stuck=0}
-   else if(underFloor(P.under,P.x,P.z,P.y)===null&&(P.stuck=(P.stuck||0)+dt)>.6){let bs=null,bd2=1e9;for(const s of P.under.segs){const c=segClosest(s,P.x,P.y+P.under.TR*.8,P.z);if(c.d<bd2){bd2=c.d;bs=[s,c.u]}}
-    if(bs){const[s,u]=bs;P.x=s.a.x+(s.b.x-s.a.x)*u;P.z=s.a.z+(s.b.z-s.a.z)*u;P.y=s.a.y+(s.b.y-s.a.y)*u-P.under.TR*.8}P.stuck=0}
-   P.ty=Math.atan2(dx,dz);P.wph+=dt*sp/(.32*S);pose=walkPose(P.wph);pose.ea=.7}
+  else if(moving&&!busy){const sp=.85*breed.speed*(.8+.25*S),nx=P.x+dx*sp*dt,nz=P.z+dz*sp*dt;let sx=nx,sz=nz,fy=underFloor(P.under,nx,nz,P.y);
+   if(fy===null){
+    fy=underFloor(P.under,nx,P.z,P.y);
+    if(fy!==null)sz=P.z;
+    else{fy=underFloor(P.under,P.x,nz,P.y);sx=P.x}
+   }
+   if(fy!==null){const oy=P.y;P.x=sx;P.z=sz;P.y+=(fy-P.y)*Math.min(1,dt*14);P.tilt+=(Math.atan2(-(P.y-oy),sp*dt)-P.tilt)*Math.min(1,dt*8);P.stuck=0}
+   else if(underFloor(P.under,P.x,P.z,P.y)===null&&(P.stuck=(P.stuck||0)+dt)>.6){let bs=null,bd2=1e9;for(const b of burrowNetwork(P.under))for(const s of b.segs){const c=segClosest(s,P.x,P.y+s.r*.8,P.z);if(c.d<bd2){bd2=c.d;bs=[s,c.u]}}
+    if(bs){const[s,u]=bs;P.x=s.a.x+(s.b.x-s.a.x)*u;P.z=s.a.z+(s.b.z-s.a.z)*u;P.y=s.a.y+(s.b.y-s.a.y)*u-s.r*.8}P.stuck=0}
+   if(fy!==null){P.ty=Math.atan2(dx,dz);P.wph+=dt*sp/(.32*S);pose=walkPose(P.wph);pose.ea=.7}}
   else P.tilt*=1-Math.min(1,dt*6);
  } else {
   if(binkyReq&&P.ground&&P.bcd<=0&&mode==='play'&&!P.sleep){P.act=null;P.vy=5.2;P.spin=1;P.ground=false;P.airT=0;P.airDur=2*5.2/14;P.bcd=1.1;P.vx*=.5;P.vz*=.5;P.joy=Math.min(100,P.joy+5);P.energy=Math.max(0,P.energy-1.5);goal('binky');puff(P.x,P.y+.1,P.z,'#ffd166',6)}
@@ -2592,8 +2739,14 @@ function update(dt,t){
  const digging=mode==='play'&&digHeld&&P.ground&&!P.sleep&&!P.act&&!P.glide;
  if(digging){
   if(P.under){const f=dirV(P.yaw,P.digDown?-.45:0),A=new THREE.Vector3(P.x,P.y+P.under.TR*.8,P.z),B=A.clone().add(f.multiplyScalar(1.05*S)),why=P.dig===0?canDigUnder(B):'';
-   if(why){toast(why);P.dig=-1}else if(P.dig>=0){P.dig+=dt/1.4;if(rnd()<.5)puff(P.x+Math.sin(P.yaw)*.3*S,P.y+.1*S,P.z+Math.cos(P.yaw)*.3*S,'#7a5a3a',1);if(rnd()<dt*8)play('scratch',P.x,P.z,.8);
-    if(P.dig>=1){addSeg(P.under,A,B);P.dig=0;P.glide={x:B.x,y:B.y-P.under.TR*.8,z:B.z};toast(P.digDown?'You tunneled deeper.':'You tunneled forward.')}}}
+   if(why){toast(why);P.dig=-1}else if(P.dig>=0){P.dig+=dt/1.4;if(rnd()<.5)puff(P.x+Math.sin(P.yaw)*.22*S,P.y+.21*S,P.z+Math.cos(P.yaw)*.22*S,'#7a5a3a',1);if(rnd()<dt*8)play('scratch',P.x,P.z,.8);
+    if(P.dig>=1){
+     const owner=P.under,join=tunnelConnection(owner,A,B),end=join?join.point:B;
+     if(join){owner.links.add(join.b);join.b.links.add(owner)}
+     addSeg(owner,A,end);if(join)showBurrows(owner);
+     P.dig=0;P.glide={x:end.x,y:end.y-owner.TR*.8,z:end.z};
+     toast(join?'You opened a passage into another burrow!':P.digDown?'You tunneled deeper.':'You tunneled forward.');
+    }}}
   else{const why=P.dig===0?canDigSurface():'';if(why){toast(why);P.dig=-1}else if(P.dig>=0){P.dig+=dt/2.2;if(rnd()<.5)puff(P.x-Math.sin(P.yaw)*.25*S,P.y+.05,P.z-Math.cos(P.yaw)*.25*S,'#7a5a3a',2);if(rnd()<dt*8)play('scratch',P.x,P.z,.9);
     if(P.dig>=1){makeBurrow();P.dig=0;digHeld=false;goal('hole');toast('You dug a tunnel entrance! Tap Go in, then dig down to make a nest.');P.energy=Math.max(0,P.energy-5)}}}
   if(P.dig>0)pose=digPose(t)}
@@ -2612,8 +2765,8 @@ function update(dt,t){
  if(P.act){P.act.t+=dt;if(P.act.k!=='sleep'&&P.act.t>=ACTDUR[P.act.k]){const k=P.act.k;P.act=null;
    if(k==='stretch'||k==='yawn'){if(mode==='play'){if(k==='stretch')goal('stretch');P.joy=Math.min(100,P.joy+3);P.energy=Math.min(100,P.energy+2)}if(P.sleep)P.act={k:'sleep',t:0}}
    if(k==='drink'){P.water=Math.min(100,P.water+35);goal('drink');toast(`Slurp! ${name} had a cool drink.`)}
-   if(k==='nestdig'&&P.under){makeNest(P.under,P.nestC,P.nestR);goal('nest');toast('A cozy nest lined with grass and fur! Tap Sleep to rest here.')}}
-  else if(P.act.k==='nestdig'&&rnd()<.4){puff(P.x+Math.sin(P.yaw)*.3*S,P.y+.1*S,P.z+Math.cos(P.yaw)*.3*S,'#7a5a3a',1);if(rnd()<.3)play('scratch',P.x,P.z,.8)}
+   if(k==='nestdig'&&P.under){makeNest(P.under,P.nestC,P.nestR);P.glide={x:P.nestC.x,y:P.nestC.y-P.nestR*.42,z:P.nestC.z};goal('nest');toast('A cozy nest lined with grass and fur! Tap Sleep to rest here.')}}
+  else if(P.act.k==='nestdig'&&rnd()<.4){puff(P.x+Math.sin(P.yaw)*.22*S,P.y+.21*S,P.z+Math.cos(P.yaw)*.22*S,'#7a5a3a',1);if(rnd()<.3)play('scratch',P.x,P.z,.8)}
   else if(P.act.k==='drink'&&rnd()<dt*2)play('lap',P.x,P.z,.8)}
  if(!pose)pose=P.act?actPose(P.act,t):P.eat>0?Object.assign(lerpP(SIT,SIT,0),{hd:.55+Math.sin(t*28)*.04,p:.06}):lerpP(SIT,SIT,0);
  if(P.under&&!pose.ea)pose.ea=.7;
@@ -2749,7 +2902,58 @@ function hawkUpdate(dt,t,cover){
 
 /* ============ camera + hud ============ */
 const cpos=new THREE.Vector3(),look=new THREE.Vector3(),tv=new THREE.Vector3();let hudT=0,mmT=0;
+const tunnelEye=new THREE.Vector3(),tunnelProbe=new THREE.Vector3(),tunnelAim=new THREE.Vector3();
+function sightInside(a,b){
+ const steps=Math.max(1,Math.ceil(a.distanceTo(b)/(.095*S)));
+ for(let i=1;i<=steps;i++)if(!insideTunnel(P.under,tunnelProbe.copy(a).lerp(b,i/steps)))return false;
+ return true;
+}
+function undergroundCamera(dt){
+ const nest=inNest();
+ const eye=tunnelEye.set(P.x,P.y+.30*S,P.z);
+ const yaw=camYaw;
+ if(nest){
+  const pitch=Math.max(.12,Math.min(.65,camPitch));
+  const offset=dirV(yaw,pitch);
+  for(let d=2*S;d>=.57*S;d-=.08*S){
+   cpos.set(eye.x-offset.x*d,eye.y+offset.y*d,eye.z-offset.z*d);
+   if(!sightInside(eye,cpos))continue;
+   tv.copy(camera.position).lerp(cpos,1-Math.exp(-dt*14));
+   camera.position.copy(tv.distanceTo(eye)>=.57*S&&sightInside(eye,tv)?tv:cpos);
+   camera.lookAt(eye);
+   if(bun)bun.root.visible=true;
+   return;
+  }
+ }
+ if(bun)bun.root.visible=false;
+ camera.position.copy(eye);
+ const heading=dirV(yaw,0);
+ tunnelAim.copy(heading);
+ let best=-Infinity;
+ for(const b of burrowNetwork(P.under))for(const s of b.segs){
+  const c=segClosest(s,eye.x,eye.y,eye.z);
+  if(c.d>s.r*.83)continue;
+  for(const end of [s.a,s.b]){
+   const path=tv.set(end.x-c.x,end.y-c.y,end.z-c.z);
+   const length=path.length();
+   if(length<.025*S)continue;
+   path.multiplyScalar(1/length);
+   const align=path.dot(heading);
+   if(align<-.18)continue;
+   const score=align*.75+Math.min(length/S,1)*.55-c.d/s.r*.5;
+   if(score>best){best=score;tunnelAim.copy(path)}
+  }
+ }
+ if(P.dig>0||(P.act&&P.act.k==='nestdig'))tunnelAim.copy(dirV(P.yaw,P.digDown?-.20:0));
+ else if(nest)tunnelAim.copy(dirV(yaw,Math.max(-.24,Math.min(.24,camPitch))));
+ look.copy(eye).add(tunnelAim);
+ camera.lookAt(look);
+}
 function cam(dt){
+ const nearPlane=P.under?.012*S:.03;
+ if(camera.near!==nearPlane){camera.near=nearPlane;camera.updateProjectionMatrix()}
+ if(P.under){undergroundCamera(dt);return}
+
  if(mode==='menu'&&!P.under){previewTime+=dt;
   const wide=wideTitleView.matches;
   const yaw=titleYaw();
@@ -2759,11 +2963,9 @@ function cam(dt){
   const offset=wide?d*.25:0;
   camera.lookAt(P.x+Math.cos(yaw)*offset,P.y-(wide?.14:1.30),P.z-Math.sin(yaw)*offset);
   return}
- if(view===1){const ex=P.x+Math.sin(P.yaw)*.2*S,ez=P.z+Math.cos(P.yaw)*.2*S;camera.position.set(ex,P.under?P.y+.3*S:Math.max(P.y+.36*S,gH(ex,ez)+.12),ez);
+ if(view===1){const ex=P.x+Math.sin(P.yaw)*.2*S,ez=P.z+Math.cos(P.yaw)*.2*S;camera.position.set(ex,Math.max(P.y+.36*S,gH(ex,ez)+.12),ez);
   look.set(ex+Math.sin(camYaw)*Math.cos(camPitch),camera.position.y+Math.sin(camPitch),ez+Math.cos(camYaw)*Math.cos(camPitch));camera.lookAt(look);return}
  const hx=P.x,hy=P.y+.35*S,hz=P.z;
- if(P.under){const nn=inNest(),pit=Math.min(camPitch,nn?.65:.35);let d=(nn?2:.95)*S;for(;d>.12;d-=.06){tv.set(hx-Math.sin(camYaw)*Math.cos(pit)*d,hy+Math.sin(pit)*d,hz-Math.cos(camYaw)*Math.cos(pit)*d);if(insideTunnel(P.under,tv))break}
-  camera.position.copy(tv);camera.lookAt(hx,hy-.05*S,hz);return}
  const d=camDist*(.7+.45*S);
  cpos.set(hx-Math.sin(camYaw)*Math.cos(camPitch)*d,hy+Math.sin(camPitch)*d,hz-Math.cos(camYaw)*Math.cos(camPitch)*d);
  const g=Math.max(gH(cpos.x,cpos.z),waterLevel(cpos.x,cpos.z))+.2;if(cpos.y<g)cpos.y=g;
